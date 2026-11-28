@@ -63,9 +63,6 @@ h1{font-size:1.5rem;font-weight:800;margin:0;letter-spacing:-.01em}
 .adjust.picking{gap:8px}
 .adjust button.bpick{width:auto;height:44px;padding:0 16px;white-space:nowrap;flex:0 0 auto;border-radius:22px;border:1.5px solid var(--heat);background:none;color:var(--heat);font-weight:600;font-size:.95rem}
 .adjust .bx{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:1.2rem}
-.winbar{display:flex;gap:6px;margin-top:12px;min-height:42px}
-.winbar button{flex:1;height:42px;border-radius:12px;border:1px solid var(--line);background:none;color:var(--cool);font-weight:600;font-size:.92rem}
-.winbar .x{flex:0 0 42px;color:var(--muted);font-size:1.2rem}
 .adjust button{width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:var(--surface);font-size:1.5rem;font-weight:600}
 .status{text-align:center;margin:18px 0 0;min-height:1.5em}
 .status.on{color:var(--heat)}
@@ -94,6 +91,9 @@ h2{font-size:1.1rem;margin:28px 0 10px;font-weight:600}
 .airAdv.unblock{color:var(--ink);font-weight:600}
 .airBtn{width:100%;border:1px solid var(--line);background:none;border-radius:10px;padding:10px;font-weight:600;font-size:.92rem;color:var(--ink)}
 .airBtn.on{background:var(--cool);border-color:var(--cool);color:#fff}
+.airSub{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:.85rem;color:var(--muted)}
+.airSub b{color:var(--ink);font-weight:600}
+.airSub .warn{color:var(--heat)}
 .daynav{display:flex;align-items:center;justify-content:space-between;margin:22px 0 10px}
 .daynav h2{margin:0;text-align:center;flex:1}
 .daynav button{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--surface);font-size:1.4rem;line-height:1;color:var(--ink)}
@@ -197,7 +197,6 @@ body.fit .modes{margin-top:14px}
     <p class="status" id="status"></p>
     <p class="profline" id="profline"></p>
     <div class="modes" id="modes" role="group" aria-label="Mode"></div>
-    <div class="winbar" id="winbar"></div>
   </section>
 
   <!-- PRÉSENCE -->
@@ -239,6 +238,8 @@ body.fit .modes{margin-top:14px}
       <div class="airTop"><b>Air et VMC</b><span id="airNums"></span></div>
       <p class="airAdv" id="airAdv"></p>
       <button type="button" class="airBtn" id="vmcBtn"></button>
+      <div class="airSub" id="winSub" hidden></div>
+      <div class="airSub" id="purSub" hidden></div>
     </div>
     <div class="daynav">
       <button type="button" id="dayPrev" aria-label="Jour précédent">‹</button>
@@ -300,13 +301,19 @@ body.fit .modes{margin-top:14px}
         </select></label>
       <label>Écart (°C)<input type="number" name="hyst" min="1" max="3" step="1"></label>
       <p class="hint" id="bandHint" style="margin-top:-4px"></p>
-      <label class="check"><input type="checkbox" name="winOn">Couper le chauffage si une fenêtre est ouverte</label>
+      <label class="check"><input type="checkbox" name="winOn">Couper le chauffage quand une fenêtre est ouverte</label>
+      <p class="hint" style="margin-top:-4px">Les capteurs coupent le radiateur de la pièce dès qu’ils voient la fenêtre ouverte (au plus 5 min) et le relancent à la fermeture. Si un capteur ne répond plus, l’app devine la fenêtre ouverte à la chute de température :</p>
       <div class="row2">
         <label>Si la pièce perd
           <select name="winDrop"><option value="2">2 °C en 15 min</option><option value="3">3 °C en 15 min</option></select></label>
         <label>Couper pendant
           <select name="winMin"><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 h</option></select></label>
       </div>
+      <h2 style="margin:12px 0 0">Purificateur d’air</h2>
+      <label class="check"><input type="checkbox" name="purOn">Éteindre le purificateur pendant qu’une fenêtre est ouverte</label>
+      <label>Fenêtre qui compte
+        <select name="purRoom"><option value="any">N’importe laquelle</option><option value="salon">Celle du salon</option><option value="chambre">Celle de la chambre</option></select></label>
+      <p class="hint" style="margin-top:-4px">Il est rallumé à la fermeture, dans son mode d’avant, seulement si c’est l’app qui l’avait éteint. Nécessite le compte VeSync dans le Worker (voir le README).</p>
       <h2 style="margin:12px 0 0">Présence automatique</h2>
       <label class="check"><input type="checkbox" name="autoPres">Savoir qui est là grâce au Wi-Fi de vos téléphones</label>
       <p class="hint" style="margin-top:-4px">Personne au Wi-Fi depuis 15 min : profil Absent. Quelqu’un rentre : À la maison, même si le planning dit Absent. Nécessite les Raccourcis iPhone sur vos deux téléphones (voir le README). Commun à vos deux téléphones.</p>
@@ -315,8 +322,13 @@ body.fit .modes{margin-top:14px}
       <label class="check"><input type="checkbox" name="notifMode">Prévenir aussi quand l’appart passe en Absent, À la maison ou Vacances</label>
       <label class="check"><input type="checkbox" name="notifWeek">Bilan de la semaine chaque dimanche à 20 h</label>
       <label class="check"><input type="checkbox" name="notifVmc">Me dire quand bloquer ou débloquer la VMC</label>
+      <label class="check"><input type="checkbox" name="notifWinAway">Fenêtre ouverte alors qu’il n’y a personne</label>
+      <label class="check"><input type="checkbox" name="notifWinLong">Fenêtre ouverte depuis longtemps</label>
+      <label>Longtemps, c’est
+        <select name="winLong"><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 h</option></select></label>
+      <label class="check"><input type="checkbox" name="notifWinNight">Fenêtre encore ouverte la nuit (profil Nuit, après 10 min)</label>
       <label>Nom du sujet ntfy<input type="text" name="ntfyTopic" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-      <p class="hint" style="margin-top:-4px">Installe l’app gratuite ntfy, touche +, et abonne-toi à ce nom (le même sur vos deux téléphones). Garde-le pour vous : qui le connaît peut lire les alertes. Vous serez prévenus d’une panne de plus de 15 min, de la fin de l’essai Tuya et d’une fenêtre ouverte détectée.</p>
+      <p class="hint" style="margin-top:-4px">Installe l’app gratuite ntfy, touche +, et abonne-toi à ce nom (le même sur vos deux téléphones). Garde-le pour vous : qui le connaît peut lire les alertes. Vous serez prévenus d’une panne de plus de 15 min, de la fin de l’essai Tuya et des fenêtres cochées ci-dessus, une seule fois par ouverture.</p>
       <button type="button" class="btn alt" id="notifTest">Envoyer une notification de test</button>
       <button type="button" class="btn alt" id="weeklyNow" style="margin-top:8px">Recevoir le bilan de la semaine maintenant</button>
       <h2 style="margin:12px 0 0">Connexion</h2>
@@ -525,7 +537,10 @@ const api = {
    MOCK : même logique que le Worker (shared/logic.js)
    ========================================================= */
 let demoVmc = { blocked: false, since: null };
+let demoOpen = {};
 const airDemo = () => ({ vmc: demoVmc, outdoor: { temp: 6, hum: 82 },
+  purifier: Object.values(demoOpen).some(Boolean) ? { on: false, paused: Date.now(), mode: 'auto', pm25: 3, filter: 96, at: Date.now() }
+                                                  : { on: true, mode: 'auto', pm25: 3, filter: 96, at: Date.now() },
   rooms: { salon: { hum: 63, avg3h: 62 }, chambre: { hum: 67, avg3h: 66 } },
   advice: demoVmc.blocked ? { level: 'block', text: 'Garde la VMC bloquée : l’air dehors est nettement plus sec, elle est efficace.' }
                           : { level: 'block', text: 'Humide depuis 3 h et l’air dehors est plus sec : bloquer la VMC à fond est utile.' } });
@@ -562,7 +577,7 @@ const mock = (() => {
       }
       room.recent.push({ t, temp: room.temp });
       const tg = target(room, sched, presence, t);
-      const heating = room.windowUntil > 0 ? false : room.boostUntil ? true : decide(room, tg.sp, sched.hyst, sched.centered) === 'on';
+      const heating = room.windowUntil > 0 || (demoOpen[r.id] && (sched.windowDetect ?? true)) ? false : room.boostUntil ? true : decide(room, tg.sp, sched.hyst, sched.centered) === 'on';
       if (heating !== room.heating) evts.push({ t, room: r.id, type: heating ? 'on' : 'off', temp: room.temp, reason: room.mode === 'auto' ? tg.profile : room.mode });
       room.heating = heating;
       room.temp += (heating ? 0.04 : -0.012) + (Math.random() - 0.5) * 0.01;
@@ -570,12 +585,15 @@ const mock = (() => {
     });
   }
   setInterval(tick, 3000);
+  window.__demoWindow = (id, open) => { demoOpen[id] = open ? Date.now() : 0; evts.push({ t: Date.now(), room: id, type: open ? 'window' : 'window_end', temp: state[id].temp, reason: open ? 'capteur' : 'capteur, 12 min' }); tick(); };
   const view = room => {
     const tg = target(room, sched, presence, Date.now());
     return { id: room.id, temp: room.temp, setpoint: tg.sp, mode: room.mode, heating: room.heating, updated: room.updated,
       profile: tg.profile, source: tg.source, until: tg.until, manual: tg.manual, manualUntil: room.manualUntil,
       window: room.windowUntil > Date.now() ? room.windowUntil : null,
-      boost: room.boostUntil > Date.now() ? room.boostUntil : null, humidity: room.humidity };
+      boost: room.boostUntil > Date.now() ? room.boostUntil : null, humidity: room.humidity,
+      contact: { ok: true, open: !!demoOpen[room.id], since: demoOpen[room.id] || null, battery: room.id === 'salon' ? 90 : 100, seen: Date.now() },
+      windowCut: sched.windowDetect ?? true };
   };
   const people = { nathan: null, jade: null };
   const presenceView = () => { const tg = target({ id: '_' }, sched, presence, Date.now()); return { profile: tg.profile, source: tg.source, until: tg.until, autoPresence: !!sched.autoPresence, returnAt: tg.profile === 'vacances' || tg.source === 'retour' ? presence?.returnAt ?? null : null, people: structuredClone(people) }; };
@@ -659,10 +677,12 @@ function untilText(t, source) {
 let rooms = {}, current = 'salon', tab = 'thermo', pendingSp = null;
 let draft = null, pres = null;
 
+/* Fenêtre ouverte : vue par le capteur, ou devinée par la température (s.window = fin de la coupure) */
+const winOpen = s => !!s && !!(s.window || (s.contact?.open && s.windowCut !== false));
 /* --- Sélecteur de pièce --- */
 function renderRooms() {
   $('#rooms').innerHTML = ROOMS.map(r =>
-    `<button data-room="${r.id}" aria-pressed="${r.id === current}"><span class="dot ${rooms[r.id]?.window ? 'win' : rooms[r.id]?.heating ? 'on' : ''}"></span>${r.name}</button>`).join('');
+    `<button data-room="${r.id}" aria-pressed="${r.id === current}"><span class="dot ${winOpen(rooms[r.id]) ? 'win' : rooms[r.id]?.heating ? 'on' : ''}"></span>${r.name}</button>`).join('');
 }
 $('#rooms').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -683,7 +703,7 @@ function arc(a1, a2) {
 function renderDial() {
   const s = rooms[current]; if (!s) return;
   const sp = pendingSp ?? s.setpoint;
-  const color = s.heating ? 'var(--heat)' : (s.window || sp == null || s.mode === 'horsgel' ? 'var(--cool)' : 'var(--idle)');
+  const color = s.heating ? 'var(--heat)' : (winOpen(s) || sp == null || s.mode === 'horsgel' ? 'var(--cool)' : 'var(--idle)');
   const ticks = [];
   for (let v = DIAL_MIN; v <= DIAL_MAX; v++) {
     const a = angleOf(v) * Math.PI / 180, r1 = R + 14, r2 = v % 2 ? R + 17 : R + 20;
@@ -713,23 +733,29 @@ function renderDial() {
     eco: 'Eco forcé',
     horsgel: 'Chauffage coupé',
   }[s.mode];
-  if (s.preheat && s.mode === 'auto' && !s.boost && !s.window) {
+  if (s.preheat && s.mode === 'auto' && !s.boost && !winOpen(s)) {
     st.className = 'status' + (s.heating ? ' on' : '');
     st.textContent = s.preheat > Date.now()
       ? `Relance anticipée : ${spText(sp)} pour ${hhmm(s.preheat)}`
       : `Arrivée prévue à ${hhmm(s.preheat)} : maintien à ${spText(sp)}`;
   }
-  if (s.boost && !s.window) {
+  if (s.boost && !winOpen(s)) {
     // Température estimée en fin de boost, avec la vitesse de chauffe apprise (plafonnée par le bouton du radiateur, 7/8 ≈ 25 °C)
     const left = Math.max(0, (s.boost - Date.now()) / 60e3);
     const end = s.temp == null ? null : tempAfter(s.id, s.temp, left);
     st.className = 'status on';
     st.textContent = `Boost jusqu’à ${hhmm(s.boost)}${end != null && end > Math.round(s.temp) ? `, environ ${end} °C à la fin` : ''}`;
   }
-  if (s.window) { st.className = 'status win'; st.textContent = `Fenêtre ouverte, chauffage coupé jusqu’à ${hhmm(s.window)}`; }
+  if (s.contact?.open) {
+    st.className = 'status win';
+    st.textContent = s.windowCut !== false
+      ? `Fenêtre ouverte depuis ${hhmm(s.contact.since)}, chauffage coupé`
+      : `Fenêtre ouverte depuis ${hhmm(s.contact.since)}`;
+  } else if (s.window) { st.className = 'status win'; st.textContent = `Fenêtre ouverte ? Chauffage coupé jusqu’à ${hhmm(s.window)}`; }
 
   const pl = $('#profline');
-  if (s.window) pl.innerHTML = `<button class="linkbtn" id="windowClosed">C’est fermé, reprendre le chauffage</button>`;
+  if (s.window && !s.contact?.open) pl.innerHTML = `<button class="linkbtn" id="windowClosed">C’est fermé, reprendre le chauffage</button>`;
+  else if (s.contact?.open && s.windowCut !== false) pl.textContent = 'Le chauffage reprendra tout seul à la fermeture';
   else if (s.mode !== 'auto') pl.innerHTML = '';
   else if (s.manual) pl.innerHTML = `Consigne manuelle ${untilText(s.manualUntil)}<button class="linkbtn" id="backProfile">Revenir au profil</button>`;
   else pl.textContent = `${profName(s.profile)} ${untilText(s.until, s.source)}`.trim();
@@ -739,7 +765,7 @@ function renderDial() {
   bb.textContent = s.boost ? 'Arrêter le boost' : 'Boost';
   renderBoostPick();
   bb.classList.toggle('on', !!s.boost);
-  bb.disabled = !!s.window;
+  bb.disabled = winOpen(s);
   $('#dial').style.opacity = s.mode === 'auto' ? 1 : .55;
 }
 $('#profline').addEventListener('click', async e => {
@@ -759,7 +785,7 @@ function nudge(d) {
 let boostPick = false;
 function renderBoostPick() {
   const row = $('.adjust'); if (!row) return;
-  const s = rooms[current], on = boostPick && s && !s.boost && !s.window;
+  const s = rooms[current], on = boostPick && s && !s.boost && !winOpen(s);
   row.classList.toggle('picking', on);
   ['minus', 'boost', 'plus'].forEach(id => { $('#' + id).hidden = on; });
   let pick = $('#bpick');
@@ -792,25 +818,6 @@ function renderModes() {
   const s = rooms[current]; if (!s) return;
   $('#modes').innerHTML = MODES.map(m => `<button data-mode="${m.id}" aria-pressed="${s.mode === m.id}">${m.label}</button>`).join('');
 }
-/* Fenêtre ouverte à la main : on choisit la durée, le radiateur est coupé pendant ce temps */
-const WIN_CHOICES = [[15, '15 min'], [30, '30 min'], [60, '1 h'], [120, '2 h']];
-let winPicking = false;
-function renderWinbar() {
-  const s = rooms[current], el = $('#winbar');
-  if (!s || s.window || s.mode === 'horsgel') { el.innerHTML = ''; winPicking = false; return; }
-  el.innerHTML = winPicking
-    ? WIN_CHOICES.map(([m, l]) => `<button data-win="${m}">${l}</button>`).join('') + `<button class="x" data-win="cancel" aria-label="Annuler">×</button>`
-    : `<button data-win="pick">J’ouvre une fenêtre</button>`;
-}
-$('#winbar').addEventListener('click', async e => {
-  const b = e.target.closest('button[data-win]'); if (!b) return;
-  const v = b.dataset.win;
-  if (v === 'pick' || v === 'cancel') { winPicking = v === 'pick'; return renderWinbar(); }
-  winPicking = false;
-  try { rooms[current] = await api.set(current, { window: Number(v) }); } catch (err) { showConn(err); }
-  renderAll();
-});
-
 $('#modes').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   try { rooms[current] = await api.set(current, { mode: b.dataset.mode }); } catch (err) { showConn(err); }
@@ -993,6 +1000,23 @@ async function renderAir() {
   b.textContent = a.vmc?.blocked
     ? `VMC bloquée à fond${a.vmc.since ? ` depuis ${dayText(a.vmc.since).replace('aujourd’hui à ', '')}` : ''} · Remettre en automatique`
     : 'J’ai bloqué la VMC à fond';
+  // Capteurs de fenêtre : état et pile
+  const ws = $('#winSub'), cs = ROOMS.map(x => [x, rooms[x.id]?.contact]).filter(([, c]) => c);
+  ws.hidden = !cs.length;
+  ws.innerHTML = cs.map(([x, c]) => {
+    const state = !c.ok ? '<span class="warn">capteur muet</span>' : c.open ? `<b>ouverte</b> depuis ${hhmm(c.since)}` : 'fermée';
+    const bat = c.battery == null ? '' : ` · <span class="${c.battery <= 20 ? 'warn' : ''}">pile ${c.battery} %</span>`;
+    return `<span>Fenêtre ${x.name.toLowerCase()} : ${state}${bat}</span>`;
+  }).join('');
+  // Purificateur Levoit (VeSync)
+  const ps = $('#purSub'), p = a.purifier;
+  ps.hidden = !p;
+  if (p) {
+    const mode = { auto: 'auto', manual: 'manuel', sleep: 'veille', pet: 'animaux', turbo: 'turbo' }[p.mode] || p.mode || '';
+    const st = p.error && (!p.at || p.errorAt > p.at) ? `<span class="warn">injoignable</span>`
+      : p.paused ? '<b>éteint</b> (fenêtre ouverte)' : p.on ? `<b>allumé</b>${mode ? `, ${mode}` : ''}` : 'éteint';
+    ps.innerHTML = `<span>Purificateur : ${st}</span><span>${p.pm25 != null ? `PM2,5 ${p.pm25} µg/m³` : ''}${p.filter != null ? ` · filtre ${p.filter} %` : ''}</span>`;
+  }
 }
 $('#vmcBtn').onclick = async () => {
   try { airData = await api.setVmc(!airData?.vmc?.blocked); } catch (err) { showConn(err); }
@@ -1008,7 +1032,7 @@ function windowSpans(evts, room) {
   for (const e of list) {
     if (e.type !== 'window') continue;
     const m = String(e.reason || '').match(/(\d+)\s*min/);
-    let end = e.t + (m ? +m[1] : 30) * 60e3;
+    let end = /capteur/.test(e.reason || '') ? Date.now() : e.t + (m ? +m[1] : 30) * 60e3;   // capteur : jusqu'à la fermeture
     const close = list.find(x => x.type === 'window_end' && x.t > e.t && x.t < end);
     if (close) end = close.t;
     const nextOpen = list.find(x => x.type === 'window' && x.t > e.t && x.t < end);  // re-signalée : on enchaîne
@@ -1147,10 +1171,12 @@ async function renderInfos() {
     on: 'Chauffe lancée', off: 'Chauffe coupée',
     mode: `Mode ${MODES.find(m => m.id === e.reason)?.label ?? e.reason}`,
     setpoint: 'Consigne modifiée',
-    window: 'Fenêtre ouverte détectée', window_end: 'Fenêtre fermée',
+    window: /capteur/.test(e.reason || '') ? 'Fenêtre ouverte' : /manuel/.test(e.reason || '') ? 'Fenêtre ouverte (signalée)' : 'Fenêtre ouverte devinée (température)',
+    window_end: /capteur, (\d+)/.test(e.reason || '') ? `Fenêtre fermée, ouverte ${e.reason.match(/(\d+) min/)[1]} min` : 'Fenêtre fermée',
+    purifier_off: 'Purificateur éteint (fenêtre ouverte)', purifier_on: 'Purificateur rallumé',
     boost: `Boost ${e.reason || ''}`.trim(), boost_end: 'Boost arrêté',
   }[e.type]);
-  const list = (evts || []).filter(e => e.room === current && inDay(e) && label(e));
+  const list = (evts || []).filter(e => (e.room === current || /^purifier/.test(e.type)) && inDay(e) && label(e));
   $('#log').innerHTML = list.length
     ? list.map(e => `<li><time>${hhmm(e.t)}</time><span>${label(e)}</span><span class="t">${e.temp == null ? '' : fmt(e.temp) + ' °C'}</span></li>`).join('')
     : `<li class="empty">Aucun déclenchement pour ${roomName(current)} ce jour-là.</li>`;
@@ -1179,6 +1205,12 @@ async function fillForm() {
   f.notifMode.checked = regSched?.notifyMode !== false;
   f.notifWeek.checked = regSched?.notifyWeekly !== false;
   f.notifVmc.checked = regSched?.notifyVmc !== false;
+  f.notifWinAway.checked = regSched?.notifyWinAway !== false;
+  f.notifWinLong.checked = regSched?.notifyWinLong !== false;
+  f.notifWinNight.checked = regSched?.notifyWinNight !== false;
+  f.winLong.value = String(regSched?.winLongMin ?? 30);
+  f.purOn.checked = regSched?.purifierPause !== false;
+  f.purRoom.value = regSched?.purifierRoom || 'any';
   f.ntfyTopic.value = regSched?.ntfyTopic || f.ntfyTopic.value || `chauffage-${Math.random().toString(36).slice(2, 8)}${Math.random().toString(36).slice(2, 8)}`;
   updateBandHint();
   f.p_chambre.value = cfg.power.chambre; f.p_salon.value = cfg.power.salon;
@@ -1200,6 +1232,8 @@ $('#form').addEventListener('submit', async e => {
     windowDetect: f.winOn.checked, windowDrop: +f.winDrop.value, windowMinutes: +f.winMin.value,
     tuyaExpiry: f.tuyaExp.value || null, autoPresence: f.autoPres.checked,
     notify: f.notifOn.checked, notifyMode: f.notifMode.checked, notifyWeekly: f.notifWeek.checked, notifyVmc: f.notifVmc.checked, ntfyTopic: f.ntfyTopic.value.trim() || null,
+    notifyWinAway: f.notifWinAway.checked, notifyWinLong: f.notifWinLong.checked, notifyWinNight: f.notifWinNight.checked, winLongMin: +f.winLong.value,
+    purifierPause: f.purOn.checked, purifierRoom: f.purRoom.value,
   };
   cfg = readForm(); store.save(cfg);
   reg.costs = { power: cfg.power, priceHP: cfg.priceHP, priceHC: cfg.priceHC, hc: cfg.hc };
@@ -1208,7 +1242,10 @@ $('#form').addEventListener('submit', async e => {
     || (regSched.windowDetect ?? true) !== reg.windowDetect || (regSched.windowDrop ?? 2) !== reg.windowDrop
     || (regSched.windowMinutes ?? 30) !== reg.windowMinutes || (regSched.tuyaExpiry ?? null) !== reg.tuyaExpiry || !!regSched.autoPresence !== reg.autoPresence
     || !!regSched.notify !== reg.notify || (regSched.notifyMode !== false) !== reg.notifyMode
-    || (regSched.notifyWeekly !== false) !== reg.notifyWeekly || (regSched.notifyVmc !== false) !== reg.notifyVmc || JSON.stringify(regSched.costs || null) !== JSON.stringify(reg.costs) || (regSched.ntfyTopic ?? null) !== reg.ntfyTopic);
+    || (regSched.notifyWeekly !== false) !== reg.notifyWeekly || (regSched.notifyVmc !== false) !== reg.notifyVmc || JSON.stringify(regSched.costs || null) !== JSON.stringify(reg.costs) || (regSched.ntfyTopic ?? null) !== reg.ntfyTopic
+    || (regSched.notifyWinAway !== false) !== reg.notifyWinAway || (regSched.notifyWinLong !== false) !== reg.notifyWinLong
+    || (regSched.notifyWinNight !== false) !== reg.notifyWinNight || (regSched.winLongMin ?? 30) !== reg.winLongMin
+    || (regSched.purifierPause !== false) !== reg.purifierPause || (regSched.purifierRoom || 'any') !== reg.purifierRoom);
   if (wasDemo === cfg.demo && changed) {
     try { regSched = await api.saveSchedule({ ...regSched, ...reg }); }
     catch (err) { $('#msg').textContent = `Enregistré sur ce téléphone, mais la régulation n’a pas pu être envoyée : ${err.message}`; }
@@ -1297,7 +1334,7 @@ function showConn(err) {
   p.className = 'pill' + (min > 15 ? ' warn' : '');
 }
 
-function renderAll() { renderRooms(); renderDial(); renderModes(); renderWinbar(); if (tab === 'infos') renderInfos(); }
+function renderAll() { renderRooms(); renderDial(); renderModes(); if (tab === 'infos') renderInfos(); }
 /* Alerte : chauffage plus piloté, Worker injoignable, essai Tuya bientôt fini */
 let lastHealth = null;
 const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
@@ -1376,7 +1413,7 @@ function tempAfter(id, from, minutes) {                                         
   return t < 25 && left >= stepMin(id, t) / 2 ? t + 1 : t;                      // arrondi au degré le plus proche
 }
 function etaText(s, sp) {
-  if (s.mode !== 'auto' || s.boost || s.window || typeof sp !== 'number' || s.temp == null || sp <= s.temp) return '';
+  if (s.mode !== 'auto' || s.boost || winOpen(s) || typeof sp !== 'number' || s.temp == null || sp <= s.temp) return '';
   const t = Date.now() + minutesTo(s.id, s.temp, sp) * 60e3;
   return `, vers ${hhmm(Math.ceil(t / 3e5) * 3e5)}`;                            // arrondi aux 5 min
 }
