@@ -343,7 +343,9 @@ body.fit .modes{margin-top:14px}
       </div>
       <p class="msg" id="msg"></p>
       <h2 style="margin:12px 0 0">Données</h2>
-      <button type="button" class="btn alt" id="exportHist">Exporter les mesures (7 jours)</button>
+      <button type="button" class="btn alt" id="diagBtn">Vérifier les capteurs et le purificateur</button>
+      <pre class="hint" id="diagOut" style="white-space:pre-wrap;word-break:break-word;font-size:.8rem" hidden></pre>
+      <button type="button" class="btn alt" id="exportHist" style="margin-top:8px">Exporter les mesures (7 jours)</button>
       <button type="button" class="btn alt" id="resetHist" style="color:var(--heat);border-color:var(--heat);margin-top:8px">Effacer l’historique des mesures</button>
       <p class="hint" style="margin-top:-4px">Efface les relevés de température, la courbe et le journal des déclenchements, pour vous deux. Le planning, les consignes et les réglages sont conservés.</p>
     </form>
@@ -530,6 +532,7 @@ const api = {
   notifyTest:     topic         => cfg.demo ? Promise.reject(new Error('indisponible en mode démo')) : post('/notify/test', { topic }),
   setPerson:      (person, action) => cfg.demo ? mock.setPerson(person, action) : post('/presence', { person, action, force: true }),
   resetHistory:   ()            => cfg.demo ? mock.resetHistory()          : post('/history/reset', {}),
+  diag:           ()            => cfg.demo ? Promise.resolve({}) : Promise.all([req('/debug/devices'), req('/debug/purifier').catch(e => ({ ok: false, error: e.message }))]),
   health:         ()            => cfg.demo ? Promise.resolve({ ok: Date.now() }) : req('/health'),
 };
 
@@ -1253,6 +1256,22 @@ $('#form').addEventListener('submit', async e => {
   if (wasDemo !== cfg.demo) location.reload(); else refresh();
 });
 /* Export : un fichier JSON avec les relevés, le journal et les réglages utiles, à partager */
+/* Diagnostic : ce que Tuya renvoie pour chaque capteur de fenêtre, et la connexion VeSync */
+$('#diagBtn').onclick = async () => {
+  const out = $('#diagOut'); out.hidden = false; out.textContent = 'Interrogation de Tuya et VeSync…';
+  try {
+    const [dev, pur] = await api.diag();
+    const lines = [];
+    for (const [k, v] of Object.entries(dev || {})) {
+      if (!/\.contact$/.test(k)) continue;
+      lines.push(`${k.replace('.contact', '')} (${v.id}) : ` + (Array.isArray(v.status)
+        ? v.status.map(x => `${x.code}=${JSON.stringify(x.value)}`).join(', ') : `ERREUR ${v.status}`));
+    }
+    if (!lines.length) lines.push('Aucun capteur dans le Worker : il n’a sans doute pas été redéployé.');
+    lines.push('Purificateur : ' + (pur?.ok ? `OK, ${pur.device} (${pur.model}), ${pur.status?.on ? 'allumé' : 'éteint'}` : `ERREUR ${pur?.error || 'inconnue'}`));
+    out.textContent = lines.join('\n');
+  } catch (err) { out.textContent = `Échec : ${err.message}`; }
+};
 $('#weeklyNow').onclick = async () => {
   $('#msg').textContent = 'Calcul du bilan…';
   try { const r = await api.weeklyNow(); $('#msg').textContent = r.ok ? 'Bilan envoyé sur vos téléphones.' : 'ntfy n’a pas accepté l’envoi, réessaie dans un instant.'; }
