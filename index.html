@@ -61,6 +61,10 @@ h1{font-size:1.5rem;font-weight:800;margin:0;letter-spacing:-.01em}
 .airline{display:block;margin:14px auto 0;border:0;background:none;padding:4px 10px;border-radius:14px;font-size:.85rem;color:var(--muted);font-family:inherit}
 .airline.open{background:var(--surface)}
 .airline .pm{color:var(--ink)}
+.modes:empty{display:none}
+/* Réglages du purificateur ouverts (2 rangées) : le cadran rétrécit pour que tout tienne */
+body.fit.purpick .dial{width:min(82vw, clamp(130px, calc(100svh - 496px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)), 300px))}
+body.fit.purpick .now{font-size:clamp(2.6rem, calc((100svh - 496px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)) * .25), 4.6rem)}
 .modes.pur{grid-template-columns:repeat(4,1fr)}
 .modes.pur button{font-size:.85rem;padding:10px 2px}
 .airline i{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 6px 1px 0;vertical-align:middle}
@@ -79,7 +83,7 @@ h1{font-size:1.5rem;font-weight:800;margin:0;letter-spacing:-.01em}
 .status.win{color:var(--cool)}
 .alert{margin-top:14px;padding:11px 14px;border-radius:12px;font-size:.9rem;line-height:1.4;border:1px solid var(--heat);color:var(--heat);background:var(--heat-soft)}
 .alert.warn{border-color:var(--warn);color:var(--warn);background:transparent}
-body.fit.alerting .dial{width:min(82vw, clamp(140px, calc(100svh - 462px - 92px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)), 300px))}
+body.fit.alerting .dial{width:min(82vw, clamp(140px, calc(100svh - 416px - 92px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)), 300px))}
 
 .modes{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:20px}
 .modes button{border:1px solid var(--line);background:none;border-radius:12px;padding:10px 4px;font-weight:600;font-size:.92rem}
@@ -170,8 +174,8 @@ nav button{border:0;background:none;padding:10px 0;font-weight:600;color:var(--m
 nav button[aria-current="page"]{color:var(--ink)}
 /* Onglet Thermostat : tout tient dans l'écran, le cadran s'adapte à la hauteur dispo */
 body.fit .wrap{padding-bottom:calc(72px + env(safe-area-inset-bottom,0px))}
-body.fit .dial{width:min(82vw, clamp(150px, calc(100svh - 462px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)), 300px))}
-body.fit .now{font-size:clamp(3.2rem, calc((100svh - 462px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)) * .25), 4.6rem)}
+body.fit .dial{width:min(82vw, clamp(150px, calc(100svh - 416px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)), 300px))}
+body.fit .now{font-size:clamp(3.2rem, calc((100svh - 416px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)) * .25), 4.6rem)}
 html.fit,body.fit{height:100%;overflow:hidden;overscroll-behavior:none}
 body.fit .status{margin-top:12px}
 body.fit .modes{margin-top:14px}
@@ -222,7 +226,18 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
       <span class="muted">En ce moment</span>
       <span class="big" id="pName">–</span>
       <span class="muted" id="pWhy"></span>
+      <button type="button" class="linkbtn" id="retOpen" hidden>Indiquer l’heure de retour</button>
       <div class="people" id="people"></div>
+    </div>
+    <div class="vacbox" id="retBox" hidden>
+      <b>Vous rentrez quand ?</b>
+      <div class="row2">
+        <label class="muted">Le<input type="date" id="retDate"></label>
+        <label class="muted">vers<input type="time" id="retTime"></label>
+      </div>
+      <p class="hint" style="margin:0">L’appart sera chaud à votre arrivée. Au-delà de 24 h, il passe en hors-gel (comme Vacances).</p>
+      <button class="btn" id="retOk">Valider le retour</button>
+      <button type="button" class="btn alt" id="retUsual">Comme d’habitude (planning)</button>
     </div>
     <div class="quick" id="quick">
       <button data-act="home">Je suis là</button>
@@ -460,7 +475,8 @@ function effectivePresence(manual, people, sched, now) {
   if (manual && (manual.until == null || manual.until > now)) return manual;   // Vacances, Je pars… restent prioritaires
   // Fin des vacances : jusqu'à 3 h après l'heure de retour annoncée, on chauffe comme si quelqu'un était là
   // (le Wi-Fi ne voit encore personne pendant la relance anticipée)
-  if (manual?.profile === 'vacances' && manual.returnAt && now < manual.returnAt + 3 * 36e5)
+  // (vacances, ou « personne, retour prévu à telle heure » demandé par la notification)
+  if ((manual?.profile === 'vacances' || manual?.profile === 'absent') && manual.returnAt && now < manual.returnAt + 3 * 36e5)
     return planAt(sched, now).profile === 'absent' ? { profile: 'maison', until: manual.returnAt + 3 * 36e5, source: 'retour' } : null;
   if (!sched.autoPresence || !people || !Object.keys(people).length) return null;
   if (!Object.values(people).some(p => isHome(p, now))) return { profile: 'absent', until: null, source: 'wifi' };
@@ -534,7 +550,7 @@ async function req(path, opts = {}) {
 }
 const post = (path, body, method = 'POST') => req(path, { method, body: JSON.stringify(body) });
 const api = {
-  rooms:          ()            => cfg.demo ? mock.rooms()                 : req('/rooms'),
+  rooms:          ()            => cfg.demo ? mock.rooms()                 : req('/rooms?app=' + encodeURIComponent(location.origin + location.pathname)),
   set:            (id, patch)   => cfg.demo ? mock.set(id, patch)          : post('/rooms/' + id, patch),
   history:        (h = 24)      => cfg.demo ? mock.history()               : req(`/history?hours=${h}`),
   allEvents:      ()            => cfg.demo ? mock.events()                : req('/events?limit=1000'),
@@ -619,7 +635,7 @@ const mock = (() => {
       air: Object.values(demoOpen).some(Boolean) ? { ...demoPur, on: false, paused: Date.now(), at: Date.now() } : { ...demoPur, pm25: 3, aq: 1, at: Date.now() } };
   };
   const people = { nathan: null, jade: null };
-  const presenceView = () => { const tg = target({ id: '_' }, sched, presence, Date.now()); return { profile: tg.profile, source: tg.source, until: tg.until, autoPresence: !!sched.autoPresence, returnAt: tg.profile === 'vacances' || tg.source === 'retour' ? presence?.returnAt ?? null : null, people: structuredClone(people) }; };
+  const presenceView = () => { const tg = target({ id: '_' }, sched, presence, Date.now()); return { profile: tg.profile, source: tg.source, until: tg.until, autoPresence: !!sched.autoPresence, returnAt: tg.profile === 'vacances' || tg.source === 'retour' || (tg.profile === 'absent' && tg.source === 'manuel') ? presence?.returnAt ?? null : null, people: structuredClone(people) }; };
   return {
     rooms: async () => ROOMS.map(r => view(state[r.id])),
     purifier: async m => { demoPur = m === 'off' ? { ...demoPur, on: false } : /^\d$/.test(m) ? { on: true, mode: 'manual', manual: +m } : { on: true, mode: m, manual: demoPur.manual };
@@ -650,7 +666,8 @@ const mock = (() => {
     schedule: async () => structuredClone(sched),
     saveSchedule: async s => { sched = structuredClone(s); tick(); return structuredClone(sched); },
     presence: async () => presenceView(),
-    presenceAction: async (action, until, returnAt) => { presence = presenceFor(action, sched, Date.now(), until); if (presence && action === 'vacation') presence.returnAt = returnAt; tick(); return presenceView(); },
+    presenceAction: async (action, until, returnAt) => { presence = presenceFor(action, sched, Date.now(), until); if (presence && action === 'vacation') presence.returnAt = returnAt;
+      if (presence && action === 'away' && returnAt) { presence.until = returnAt; presence.returnAt = returnAt; } tick(); return presenceView(); },
     setPerson: async (who, action) => { people[who] = { home: action === 'home', since: Date.now(), leaving: false }; return presenceView(); },
     costs: async () => {                                                        // démo : ordre de grandeur plausible
       const n = new Date(), start = new Date(n.getFullYear(), n.getMonth(), 1).getTime(), end = new Date(n.getFullYear(), n.getMonth() + 1, 1).getTime();
@@ -807,7 +824,7 @@ function renderDial() {
   const pl = $('#profline');
   if (s.window && !s.contact?.open) pl.innerHTML = `<button class="linkbtn" id="windowClosed">C’est fermé, reprendre le chauffage</button>`;
   else if (s.contact?.open && s.windowCut !== false) pl.textContent = 'Le chauffage reprendra tout seul à la fermeture';
-  else if (s.mode !== 'auto') pl.innerHTML = '';
+  else if (s.mode !== 'auto') pl.innerHTML = `Mode ${(MODES.find(x => x.id === s.mode)?.label || s.mode)} forcé<button class="linkbtn" id="backProfile">Revenir en Auto</button>`;
   else if (s.manual) pl.innerHTML = `Consigne manuelle ${untilText(s.manualUntil)}<button class="linkbtn" id="backProfile">Revenir au profil</button>`;
   else pl.textContent = `${profName(s.profile)} ${untilText(s.until, s.source)}`.trim();
 
@@ -868,6 +885,7 @@ async function commitSetpoint(v) {
 function renderModes() {
   const s = rooms[current]; if (!s) return;
   const m = $('#modes');
+  document.body.classList.toggle('purpick', !!(purPick && s.air));
   if (purPick && s.air) {                                   // réglages du purificateur à la place des modes du radiateur
     const c = purChoice(s.air);
     m.classList.add('pur'); m.setAttribute('aria-label', 'Purificateur');
@@ -875,8 +893,8 @@ function renderModes() {
       .map(k => `<button data-pur="${k}" aria-pressed="${c === k && !s.air.paused}">${PUR_LABEL[k]}</button>`).join('');
     return;
   }
-  m.classList.remove('pur'); m.setAttribute('aria-label', 'Mode');
-  m.innerHTML = MODES.map(x => `<button data-mode="${x.id}" aria-pressed="${s.mode === x.id}">${x.label}</button>`).join('');
+  // Plus de boutons Auto / Confort / Eco / Hors-gel : tout se fait en Auto (consigne, boost, planning)
+  m.classList.remove('pur'); m.innerHTML = '';
 }
 $('#modes').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -907,10 +925,13 @@ function renderPresence(full) {
   $('#pWhy').textContent = pres.source === 'wifi'
     ? (pres.profile === 'absent' ? 'Selon le Wi-Fi : personne n’est à l’appart' : 'Selon le Wi-Fi : quelqu’un est à l’appart')
     : pres.source === 'retour' && pres.returnAt
-      ? `Retour de vacances prévu à ${hhmm(pres.returnAt)} : l’appart se réchauffe`
+      ? `Retour prévu à ${hhmm(pres.returnAt)} : l’appart se réchauffe`
+    : pres.profile === 'absent' && pres.returnAt
+      ? `Retour prévu ${dayText(pres.returnAt)} : l’appart sera chaud à votre arrivée`
     : pres.profile === 'vacances' && pres.returnAt
       ? `Retour prévu ${dayText(pres.returnAt)}, ` + (pres.until >= pres.returnAt ? 'chauffage relancé automatiquement avant' : `chauffage relancé à ${hhmm(pres.until)}`)
       : (pres.source === 'manuel' ? 'Forcé ' : 'Selon le planning ') + untilText(pres.until, pres.source);
+  $('#retOpen').hidden = pres.profile !== 'absent' || !$('#retBox').hidden;
   const names = { nathan: 'Nathan', jade: 'Jade' };
   $('#people').innerHTML = pres.autoPresence ? Object.entries(pres.people || {}).map(([id, p]) => {
     const e = id === 'jade' ? 'e' : '';
@@ -945,6 +966,36 @@ $('#quick').addEventListener('click', async e => {
   try { pres = await api.presenceAction(b.dataset.act); } catch (err) { showConn(err); }
   renderPresence(false); refresh();
 });
+/* « Vous rentrez quand ? » : depuis la notification de départ (lien …#retour) ou le lien sous « Absent » */
+const localIso = t => new Date(t - new Date(t).getTimezoneOffset() * 60e3).toISOString();
+function openReturn() {
+  const now = Date.now();
+  let t = pres?.returnAt;
+  if (!t) {                                                 // proposition : le retour « À la maison » du planning aujourd'hui, sinon dans 3 h
+    const sc = draft || DEFAULT_SCHEDULE, today = new Date(now).toDateString();
+    t = slots(sc, now).find(x => x.t > now && x.p === 'maison' && new Date(x.t).toDateString() === today)?.t
+      ?? Math.ceil((now + 3 * 36e5) / 18e5) * 18e5;
+  }
+  $('#retDate').value = localIso(t).slice(0, 10); $('#retTime').value = localIso(t).slice(11, 16);
+  $('#retBox').hidden = false; $('#vacBox').hidden = true; $('#retOpen').hidden = true;
+  $('#retBox').scrollIntoView({ block: 'center' });
+}
+$('#retOpen').onclick = openReturn;
+$('#retOk').onclick = async () => {
+  const d = $('#retDate').value; if (!d) return;
+  const returnAt = new Date(`${d}T${$('#retTime').value || '18:00'}`).getTime();
+  if (returnAt <= Date.now()) { $('#retTime').focus(); return; }
+  try {
+    pres = returnAt - Date.now() > 24 * 36e5
+      ? await api.presenceAction('vacation', returnAt, returnAt)   // long : hors-gel, relance anticipée automatique
+      : await api.presenceAction('away', undefined, returnAt);
+  } catch (err) { showConn(err); }
+  $('#retBox').hidden = true; renderPresence(false); refresh();
+};
+$('#retUsual').onclick = async () => {
+  if (pres?.source === 'manuel') { try { pres = await api.presenceAction('planning'); } catch (err) { showConn(err); } }
+  $('#retBox').hidden = true; renderPresence(false); refresh();
+};
 $('#vacOk').onclick = async () => {
   const d = $('#vacDate').value; if (!d) return;
   // Le chauffage reprend un peu avant l'heure de retour, pour un appart chaud à l'arrivée
@@ -1522,6 +1573,15 @@ async function refresh() {
   if (tab === 'presence') loadPresence(false);
 }
 refresh();
+/* Lien …#retour (bouton de la notification « Mode Absent ») : ouvre Présence sur « Vous rentrez quand ? » */
+async function routeHash() {
+  if (location.hash !== '#retour') return;
+  history.replaceState(null, '', location.pathname + location.search);
+  document.querySelector('nav button[data-tab="presence"]').click();
+  await loadPresence(true);
+  openReturn();
+}
+routeHash(); window.addEventListener('hashchange', routeHash);
 setInterval(refresh, cfg.demo ? 3000 : 30000);
 
 })();
