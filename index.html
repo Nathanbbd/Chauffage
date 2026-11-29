@@ -55,7 +55,9 @@ h1{font-size:1.5rem;font-weight:800;margin:0;letter-spacing:-.01em}
 .sp{color:var(--muted);margin-top:6px}
 .sp b{color:var(--ink);font-weight:600}
 .hum{color:var(--muted);font-size:.8rem;margin-top:2px;min-height:1.2em}
-.hum.high{color:var(--warn)}
+.hum.high .h{color:var(--warn)}
+.hum .aq{white-space:nowrap}
+.hum .aq i{display:inline-block;width:7px;height:7px;border-radius:50%;margin:0 4px 1px 0;vertical-align:middle}
 .adjust{display:flex;justify-content:center;align-items:center;gap:14px;margin-top:-6px}
 .adjust .boost{width:auto;height:44px;padding:0 16px;border-radius:22px;border:1.5px solid var(--heat);background:none;color:var(--heat);font-size:.95rem;font-weight:600;min-width:132px}
 .adjust .boost.on{background:var(--heat);color:#fff}
@@ -596,7 +598,8 @@ const mock = (() => {
       window: room.windowUntil > Date.now() ? room.windowUntil : null,
       boost: room.boostUntil > Date.now() ? room.boostUntil : null, humidity: room.humidity,
       contact: { ok: true, open: !!demoOpen[room.id], since: demoOpen[room.id] || null, battery: room.id === 'salon' ? 90 : 100, seen: Date.now() },
-      windowCut: sched.windowDetect ?? true };
+      windowCut: sched.windowDetect ?? true,
+      air: Object.values(demoOpen).some(Boolean) ? { on: false, paused: Date.now(), at: Date.now() } : { on: true, pm25: 3, aq: 1, at: Date.now() } };
   };
   const people = { nathan: null, jade: null };
   const presenceView = () => { const tg = target({ id: '_' }, sched, presence, Date.now()); return { profile: tg.profile, source: tg.source, until: tg.until, autoPresence: !!sched.autoPresence, returnAt: tg.profile === 'vacances' || tg.source === 'retour' ? presence?.returnAt ?? null : null, people: structuredClone(people) }; };
@@ -680,6 +683,15 @@ function untilText(t, source) {
 let rooms = {}, current = 'salon', tab = 'thermo', pendingSp = null;
 let draft = null, pres = null;
 
+/* Qualité de l'air (seuils PM2,5 de Levoit, en µg/m³) */
+function airQuality(a) {
+  if (!a || !a.on || a.paused || !a.at || Date.now() - a.at > 20 * 60e3) return null;
+  const v = a.pm25, l = a.aq;
+  if (v == null && l == null) return null;
+  const k = v != null ? (v <= 12 ? 0 : v <= 35 ? 1 : v <= 55 ? 2 : 3) : Math.min(3, Math.max(0, l - 1));
+  return [{ label: 'excellent', color: '#3b82f6' }, { label: 'bon', color: '#22a06b' },
+          { label: 'moyen', color: '#e8a33d' }, { label: 'mauvais', color: '#d9534f' }][k];
+}
 /* Fenêtre ouverte : vue par le capteur, ou devinée par la température (s.window = fin de la coupure) */
 const winOpen = s => !!s && !!(s.window || (s.contact?.open && s.windowCut !== false));
 /* --- Sélecteur de pièce --- */
@@ -725,7 +737,10 @@ function renderDial() {
   $('#now').innerHTML = s.temp == null ? '–' : `${fmt(s.temp)}<sup>°</sup>`;
   $('#sp').textContent = spText(sp);
   const hu = $('#hum');                                      // humidité, discrète ; en orange au-delà de 65 %
-  hu.textContent = s.humidity == null ? '' : `${Math.round(s.humidity)} % d’humidité`;
+  // + qualité de l'air mesurée par le purificateur (PM2,5), seulement s'il tourne et que la mesure est récente
+  const q = airQuality(s.air);
+  hu.innerHTML = [s.humidity == null ? '' : `<span class="h">${Math.round(s.humidity)} % d’humidité</span>`,
+    q ? `<span class="aq"><i style="background:${q.color}"></i>air ${q.label}</span>` : ''].filter(Boolean).join(' · ');
   hu.className = 'hum' + (s.humidity > 65 ? ' high' : '');
 
   const st = $('#status');
