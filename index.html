@@ -56,7 +56,11 @@ h1{font-size:1.5rem;font-weight:800;margin:0;letter-spacing:-.01em}
 .sp b{color:var(--ink);font-weight:600}
 .hum{color:var(--muted);font-size:.8rem;margin-top:2px;min-height:1.2em}
 .hum.high .h{color:var(--warn)}
-.hum .aq{white-space:nowrap}
+.hum{display:flex;flex-wrap:wrap;justify-content:center;column-gap:10px;max-width:78%;margin-left:auto;margin-right:auto}
+.hum span{white-space:nowrap}
+.airline{text-align:center;font-size:.85rem;color:var(--muted);margin:14px 0 0}
+.airline i{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 6px 1px 0;vertical-align:middle}
+.airline b{color:var(--ink);font-weight:600}
 .hum .aq i{display:inline-block;width:7px;height:7px;border-radius:50%;margin:0 4px 1px 0;vertical-align:middle}
 .adjust{display:flex;justify-content:center;align-items:center;gap:14px;margin-top:-6px}
 .adjust .boost{width:auto;height:44px;padding:0 16px;border-radius:22px;border:1.5px solid var(--heat);background:none;color:var(--heat);font-size:.95rem;font-weight:600;min-width:132px}
@@ -167,6 +171,12 @@ body.fit .now{font-size:clamp(3.2rem, calc((100svh - 462px - env(safe-area-inset
 html.fit,body.fit{height:100%;overflow:hidden;overscroll-behavior:none}
 body.fit .status{margin-top:12px}
 body.fit .modes{margin-top:14px}
+/* Les modes (Auto, Confort…) collés en bas, juste au-dessus des onglets ; cadran et réglages centrés dans l'espace restant */
+body.fit .wrap{display:flex;flex-direction:column;height:calc(100svh - env(safe-area-inset-top,0px) - 28px)}
+body.fit #tab-thermo{flex:1;display:flex;flex-direction:column;min-height:0}
+body.fit #tab-thermo .dial{margin-top:auto}
+body.fit #tab-thermo .profline{margin-bottom:auto}
+body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
 @media (prefers-reduced-motion: no-preference){ .arc{transition:stroke .4s} }
 </style>
 </head>
@@ -198,6 +208,7 @@ body.fit .modes{margin-top:14px}
     </div>
     <p class="status" id="status"></p>
     <p class="profline" id="profline"></p>
+    <p class="airline" id="airline" hidden></p>
     <div class="modes" id="modes" role="group" aria-label="Mode"></div>
   </section>
 
@@ -738,9 +749,10 @@ function renderDial() {
   $('#sp').textContent = spText(sp);
   const hu = $('#hum');                                      // humidité, discrète ; en orange au-delà de 65 %
   // + qualité de l'air mesurée par le purificateur (PM2,5), seulement s'il tourne et que la mesure est récente
-  const q = airQuality(s.air);
-  hu.innerHTML = [s.humidity == null ? '' : `<span class="h">${Math.round(s.humidity)} % d’humidité</span>`,
-    q ? `<span class="aq"><i style="background:${q.color}"></i>air ${q.label}</span>` : ''].filter(Boolean).join(' · ');
+  hu.innerHTML = s.humidity == null ? '' : `<span class="h">${Math.round(s.humidity)} % d’humidité</span>`;
+  const q = airQuality(s.air), al = $('#airline');
+  al.hidden = !q;
+  if (q) al.innerHTML = `<i style="background:${q.color}"></i>Air <b>${q.label}</b>`;
   hu.className = 'hum' + (s.humidity > 65 ? ' high' : '');
 
   const st = $('#status');
