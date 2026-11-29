@@ -303,6 +303,11 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
       <svg viewBox="0 0 600 170" id="hchart" role="img" aria-label="Courbe d’humidité sur 24 heures"></svg>
       <div class="legend"><span><i style="background:var(--cool)"></i>Humidité</span><span><i style="background:var(--cool-soft);outline:1px solid var(--line)"></i>Idéal 40–60 %</span><span><i style="background:var(--vmc-soft);outline:1px solid var(--cool)"></i>VMC bloquée</span><span><i class="hatch"></i>Fenêtre ouverte</span></div>
     </div>
+    <h2>Qualité de l’air</h2>
+    <div class="chart">
+      <svg viewBox="0 0 600 150" id="qchart" role="img" aria-label="Particules fines PM2,5 sur 24 heures"></svg>
+      <div class="legend"><span><i style="background:#22a06b"></i>Particules fines (µg/m³)</span><span><i style="background:rgba(59,130,246,.18);outline:1px solid var(--line)"></i>Excellent</span><span><i style="background:rgba(34,160,107,.14);outline:1px solid var(--line)"></i>Bon</span><span><i class="hatch"></i>Fenêtre ouverte</span></div>
+    </div>
     <h2>Déclenchements</h2>
     <ul class="log" id="log"></ul>
   </section>
@@ -340,6 +345,7 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
       <label>Écart (°C)<input type="number" name="hyst" min="1" max="3" step="1"></label>
       <p class="hint" id="bandHint" style="margin-top:-4px"></p>
       <label class="check"><input type="checkbox" name="winOn">Couper le chauffage quand une fenêtre est ouverte</label>
+      <label class="check"><input type="checkbox" name="winNb">Fenêtre ouverte dans une pièce : l’autre ne relance pas le chauffage (et coupe si elle se refroidit aussi)</label>
       <p class="hint" style="margin-top:-4px">Les capteurs coupent le radiateur de la pièce dès qu’ils voient la fenêtre ouverte (au plus 5 min) et le relancent à la fermeture. Si un capteur ne répond plus, l’app devine la fenêtre ouverte à la chute de température :</p>
       <div class="row2">
         <label>Si la pièce perd
@@ -366,6 +372,7 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
       <label>Longtemps, c’est
         <select name="winLong"><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 h</option></select></label>
       <label class="check"><input type="checkbox" name="notifWinNight">Fenêtre encore ouverte la nuit (profil Nuit, après 10 min)</label>
+      <label class="check"><input type="checkbox" name="notifWinAired">« Tu peux fermer » quand la pièce est aérée</label>
       <label>Nom du sujet ntfy<input type="text" name="ntfyTopic" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <p class="hint" style="margin-top:-4px">Installe l’app gratuite ntfy, touche +, et abonne-toi à ce nom (le même sur vos deux téléphones). Garde-le pour vous : qui le connaît peut lire les alertes. Vous serez prévenus d’une panne de plus de 15 min, de la fin de l’essai Tuya et des fenêtres cochées ci-dessus, une seule fois par ouverture.</p>
       <button type="button" class="btn alt" id="notifTest">Envoyer une notification de test</button>
@@ -601,7 +608,8 @@ const mock = (() => {
       room.heating = heating;
       room.temp += (heating ? 0.11 : -0.03) + (Math.random() - 0.5) * 0.02;
       hist[r.id].push({ t, temp: Math.round(room.temp), sp: tg.sp, heating,   // capteur au degré près
-        humidity: Math.round(58 + i * 6 + 7 * Math.sin(t / 36e5 / 4)), vmc: false });
+        humidity: Math.round(58 + i * 6 + 7 * Math.sin(t / 36e5 / 4)), vmc: false,
+        pm25: (t / 36e5 % 24) > 7 && (t / 36e5 % 24) < 8 ? null : Math.max(1, Math.round(6 + 5 * Math.sin(t / 36e5 / 3) + ((t / 36e5 % 24) > 18 && (t / 36e5 % 24) < 19.5 ? 25 : 0))) });
     }
     room.updated = start;
     state[r.id] = room;
@@ -820,6 +828,10 @@ function renderDial() {
     const end = s.temp == null ? null : tempAfter(s.id, s.temp, left);
     st.className = 'status on';
     st.textContent = `Boost jusqu’à ${hhmm(s.boost)}${end != null && end > Math.round(s.temp) ? `, environ ${end} °C à la fin` : ''}`;
+  }
+  if (s.neighbor && !s.heating && !s.boost && !s.contact?.open) {
+    st.className = 'status win';
+    st.textContent = `Fenêtre ouverte ${s.neighbor.by === 'chambre' ? 'dans la chambre' : 'dans le salon'} : chauffage en pause`;
   }
   if (s.contact?.open) {
     st.className = 'status win';
@@ -1209,6 +1221,42 @@ function renderHumidity(all, d0, d1, inDay, wins = []) {
   $('#hchart').innerHTML = svg;
 }
 
+/* Particules fines PM2,5 (mesurées par le purificateur), avec les zones Levoit excellent (≤ 12) et bon (≤ 35) */
+function renderAirQuality(all, d0, d1, inDay, wins = []) {
+  const pts = all.filter(p => inDay(p));
+  const W = 600, H = 150, L = 34, B = 24, T = 8;
+  if (!pts.some(p => p.pm25 != null)) {
+    $('#qchart').innerHTML = `<text x="300" y="75" text-anchor="middle" font-size="14" fill="var(--muted)">Pas de mesure de l’air ce jour-là</text>`;
+    return;
+  }
+  const hi = Math.max(40, Math.ceil((Math.max(...pts.map(p => p.pm25 ?? 0)) + 3) / 10) * 10);
+  const X = t => L + (t - d0) / (d1 - d0) * (W - L - 6);
+  const Y = v => T + (hi - v) / hi * (H - T - B);
+  let svg = `<rect x="${L}" y="${Y(12)}" width="${W - L}" height="${Y(0) - Y(12)}" fill="rgba(59,130,246,.18)"/>`
+    + `<rect x="${L}" y="${Y(35)}" width="${W - L}" height="${Y(12) - Y(35)}" fill="rgba(34,160,107,.14)"/>`;
+  for (const [a, b] of wins) {
+    const s = Math.max(a, d0), e = Math.min(b, d1);
+    if (e > s) svg += `<rect x="${X(s)}" y="${T}" width="${Math.max(5, X(e) - X(s))}" height="${H - T - B}" fill="url(#hatchWin)"/>`;
+  }
+  for (let v = 0; v <= hi; v += hi > 60 ? 20 : 10) {
+    svg += `<line x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/>`;
+    svg += `<text x="${L - 6}" y="${Y(v) + 4}" font-size="11" fill="var(--muted)" text-anchor="end">${v}</text>`;
+  }
+  for (let hr = 0; hr <= 24; hr += 6) {
+    const x = L + hr / 24 * (W - L - 6);
+    svg += `<text x="${x}" y="${H - 6}" font-size="11" fill="var(--muted)" text-anchor="${hr === 0 ? 'start' : hr === 24 ? 'end' : 'middle'}">${hr} h</text>`;
+  }
+  // une ligne par période où le purificateur mesure (il ne mesure pas éteint)
+  let seg = [];
+  const flush = () => { if (seg.length > 1) svg += `<polyline fill="none" stroke="#22a06b" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="${seg.join(' ')}"/>`; seg = []; };
+  pts.forEach((p, i) => {
+    if (p.pm25 == null || (i && p.t - pts[i - 1].t > 15 * 60e3)) flush();
+    if (p.pm25 != null) seg.push(`${X(p.t)},${Y(p.pm25)}`);
+  });
+  flush();
+  $('#qchart').innerHTML = svg;
+}
+
 async function renderInfos() {
   renderAir();
   if (!infosCache.hist || Date.now() - infosCache.at > 2 * 60e3) {
@@ -1291,6 +1339,8 @@ async function renderInfos() {
     $('#chart').innerHTML = svg;
   }
   renderHumidity(hist[current] || [], d0, d1, inDay, windowSpans(evts, current));
+  // l'air est le même partout : toutes les fenêtres comptent
+  renderAirQuality(hist[current] || [], d0, d1, inDay, ROOMS.flatMap(r => windowSpans(evts, r.id)));
 
   const label = e => ({
     on: 'Chauffe lancée', off: 'Chauffe coupée',
@@ -1334,6 +1384,8 @@ async function fillForm() {
   f.notifWinAway.checked = regSched?.notifyWinAway !== false;
   f.notifWinLong.checked = regSched?.notifyWinLong !== false;
   f.notifWinNight.checked = regSched?.notifyWinNight !== false;
+  f.notifWinAired.checked = regSched?.notifyWinAired !== false;
+  f.winNb.checked = regSched?.windowNeighbors !== false;
   f.winLong.value = String(regSched?.winLongMin ?? 30);
   f.purOn.checked = regSched?.purifierPause !== false;
   f.purAway.checked = regSched?.purifierAway !== false;
@@ -1360,6 +1412,7 @@ $('#form').addEventListener('submit', async e => {
     tuyaExpiry: f.tuyaExp.value || null, autoPresence: f.autoPres.checked,
     notify: f.notifOn.checked, notifyMode: f.notifMode.checked, notifyWeekly: f.notifWeek.checked, notifyVmc: f.notifVmc.checked, ntfyTopic: f.ntfyTopic.value.trim() || null,
     notifyWinAway: f.notifWinAway.checked, notifyWinLong: f.notifWinLong.checked, notifyWinNight: f.notifWinNight.checked, winLongMin: +f.winLong.value,
+    notifyWinAired: f.notifWinAired.checked, windowNeighbors: f.winNb.checked,
     purifierPause: f.purOn.checked, purifierRoom: f.purRoom.value, purifierAway: f.purAway.checked,
   };
   cfg = readForm(); store.save(cfg);
@@ -1373,7 +1426,8 @@ $('#form').addEventListener('submit', async e => {
     || (regSched.notifyWinAway !== false) !== reg.notifyWinAway || (regSched.notifyWinLong !== false) !== reg.notifyWinLong
     || (regSched.notifyWinNight !== false) !== reg.notifyWinNight || (regSched.winLongMin ?? 30) !== reg.winLongMin
     || (regSched.purifierPause !== false) !== reg.purifierPause || (regSched.purifierRoom || 'any') !== reg.purifierRoom
-    || (regSched.purifierAway !== false) !== reg.purifierAway);
+    || (regSched.purifierAway !== false) !== reg.purifierAway
+    || (regSched.notifyWinAired !== false) !== reg.notifyWinAired || (regSched.windowNeighbors !== false) !== reg.windowNeighbors);
   if (wasDemo === cfg.demo && changed) {
     try { regSched = await api.saveSchedule({ ...regSched, ...reg }); }
     catch (err) { $('#msg').textContent = `Enregistré sur ce téléphone, mais la régulation n’a pas pu être envoyée : ${err.message}`; }
