@@ -58,7 +58,11 @@ h1{font-size:1.5rem;font-weight:800;margin:0;letter-spacing:-.01em}
 .hum.high .h{color:var(--warn)}
 .hum{display:flex;flex-wrap:wrap;justify-content:center;column-gap:10px;max-width:78%;margin-left:auto;margin-right:auto}
 .hum span{white-space:nowrap}
-.airline{text-align:center;font-size:.85rem;color:var(--muted);margin:14px 0 0}
+.airline{display:block;margin:14px auto 0;border:0;background:none;padding:4px 10px;border-radius:14px;font-size:.85rem;color:var(--muted);font-family:inherit}
+.airline.open{background:var(--surface)}
+.airline .pm{color:var(--ink)}
+.modes.pur{grid-template-columns:repeat(4,1fr)}
+.modes.pur button{font-size:.85rem;padding:10px 2px}
 .airline i{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 6px 1px 0;vertical-align:middle}
 .airline b{color:var(--ink);font-weight:600}
 .hum .aq i{display:inline-block;width:7px;height:7px;border-radius:50%;margin:0 4px 1px 0;vertical-align:middle}
@@ -208,7 +212,7 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
     </div>
     <p class="status" id="status"></p>
     <p class="profline" id="profline"></p>
-    <p class="airline" id="airline" hidden></p>
+    <button type="button" class="airline" id="airline" hidden aria-label="Régler le purificateur"></button>
     <div class="modes" id="modes" role="group" aria-label="Mode"></div>
   </section>
 
@@ -324,6 +328,7 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
       </div>
       <h2 style="margin:12px 0 0">Purificateur d’air</h2>
       <label class="check"><input type="checkbox" name="purOn">Éteindre le purificateur pendant qu’une fenêtre est ouverte</label>
+      <label class="check"><input type="checkbox" name="purAway">Mode Animal quand personne n’est à l’appart, réglage d’avant au retour</label>
       <label>Fenêtre qui compte
         <select name="purRoom"><option value="any">N’importe laquelle</option><option value="salon">Celle du salon</option><option value="chambre">Celle de la chambre</option></select></label>
       <p class="hint" style="margin-top:-4px">Il est rallumé à la fermeture, dans son mode d’avant, seulement si c’est l’app qui l’avait éteint. Nécessite le compte VeSync dans le Worker (voir le README).</p>
@@ -540,6 +545,7 @@ const api = {
   presenceAction: (action, until, returnAt) => cfg.demo ? mock.presenceAction(action, until, returnAt) : post('/presence', { action, until, returnAt }),
   costs:          ()            => cfg.demo ? mock.costs()                 : req('/costs'),
   air:            ()            => cfg.demo ? mock.air()                   : req('/air'),
+  purifier:       mode          => cfg.demo ? mock.purifier(mode)          : post('/purifier', { mode }),
   setVmc:         blocked       => cfg.demo ? mock.setVmc(blocked)         : post('/vmc', { blocked }),
   weeklyNow:      ()            => cfg.demo ? Promise.reject(new Error('indisponible en mode démo')) : post('/notify/weekly', {}),
   notifyTest:     topic         => cfg.demo ? Promise.reject(new Error('indisponible en mode démo')) : post('/notify/test', { topic }),
@@ -553,7 +559,7 @@ const api = {
    MOCK : même logique que le Worker (shared/logic.js)
    ========================================================= */
 let demoVmc = { blocked: false, since: null };
-let demoOpen = {};
+let demoOpen = {}, demoPur = { on: true, mode: 'auto', manual: 2 };
 const airDemo = () => ({ vmc: demoVmc, outdoor: { temp: 6, hum: 82 },
   purifier: Object.values(demoOpen).some(Boolean) ? { on: false, paused: Date.now(), mode: 'auto', pm25: 3, filter: 96, at: Date.now() }
                                                   : { on: true, mode: 'auto', pm25: 3, filter: 96, at: Date.now() },
@@ -610,12 +616,14 @@ const mock = (() => {
       boost: room.boostUntil > Date.now() ? room.boostUntil : null, humidity: room.humidity,
       contact: { ok: true, open: !!demoOpen[room.id], since: demoOpen[room.id] || null, battery: room.id === 'salon' ? 90 : 100, seen: Date.now() },
       windowCut: sched.windowDetect ?? true,
-      air: Object.values(demoOpen).some(Boolean) ? { on: false, paused: Date.now(), at: Date.now() } : { on: true, pm25: 3, aq: 1, at: Date.now() } };
+      air: Object.values(demoOpen).some(Boolean) ? { ...demoPur, on: false, paused: Date.now(), at: Date.now() } : { ...demoPur, pm25: 3, aq: 1, at: Date.now() } };
   };
   const people = { nathan: null, jade: null };
   const presenceView = () => { const tg = target({ id: '_' }, sched, presence, Date.now()); return { profile: tg.profile, source: tg.source, until: tg.until, autoPresence: !!sched.autoPresence, returnAt: tg.profile === 'vacances' || tg.source === 'retour' ? presence?.returnAt ?? null : null, people: structuredClone(people) }; };
   return {
     rooms: async () => ROOMS.map(r => view(state[r.id])),
+    purifier: async m => { demoPur = m === 'off' ? { ...demoPur, on: false } : /^\d$/.test(m) ? { on: true, mode: 'manual', manual: +m } : { on: true, mode: m, manual: demoPur.manual };
+      evts.push({ t: Date.now(), room: '_', type: 'purifier_set', temp: null, reason: `${PUR_LABEL[m]} (manuel)` }); return demoPur; },
     set: async (id, p) => {
       const room = state[id], t = Date.now();
       if ((p.mode && p.mode !== room.mode) || (p.mode === 'auto' && room.manualSp != null)) {
@@ -703,6 +711,10 @@ function airQuality(a) {
   return [{ label: 'excellent', color: '#3b82f6' }, { label: 'bon', color: '#22a06b' },
           { label: 'moyen', color: '#e8a33d' }, { label: 'mauvais', color: '#d9534f' }][k];
 }
+/* Purificateur : réglage actuel ("off", "auto", "sleep", "pet", "1".."4") et libellés */
+const PUR_LABEL = { off: 'Éteint', auto: 'Auto', sleep: 'Veille', pet: 'Animal', 1: 'Vitesse 1', 2: 'Vitesse 2', 3: 'Vitesse 3', 4: 'Vitesse 4' };
+const purChoice = a => !a?.on ? 'off' : a.mode === 'manual' ? String(a.manual || a.speed || 1) : (a.mode || 'auto');
+let purPick = false;
 /* Fenêtre ouverte : vue par le capteur, ou devinée par la température (s.window = fin de la coupure) */
 const winOpen = s => !!s && !!(s.window || (s.contact?.open && s.windowCut !== false));
 /* --- Sélecteur de pièce --- */
@@ -750,9 +762,18 @@ function renderDial() {
   const hu = $('#hum');                                      // humidité, discrète ; en orange au-delà de 65 %
   // + qualité de l'air mesurée par le purificateur (PM2,5), seulement s'il tourne et que la mesure est récente
   hu.innerHTML = s.humidity == null ? '' : `<span class="h">${Math.round(s.humidity)} % d’humidité</span>`;
-  const q = airQuality(s.air), al = $('#airline');
-  al.hidden = !q;
-  if (q) al.innerHTML = `<i style="background:${q.color}"></i>Air <b>${q.label}</b>`;
+  // Ligne du purificateur : qualité de l'air + son réglage ; un appui ouvre les réglages à la place des modes
+  const a = s.air, q = airQuality(a), al = $('#airline');
+  const fresh = a && a.at && Date.now() - a.at < 20 * 60e3;
+  al.hidden = !a;
+  al.classList.toggle('open', purPick);
+  if (a) {
+    const c = purChoice(a);
+    const state = !fresh ? 'purificateur injoignable' : a.paused ? 'purificateur éteint (fenêtre)' : c === 'off' ? 'purificateur éteint'
+      : `${PUR_LABEL[c]}${a.away ? ' (personne)' : ''}`;
+    al.innerHTML = q ? `<i style="background:${q.color}"></i>Air <b>${q.label}</b> · <span class="pm">${state}</span> ${purPick ? '▴' : '▾'}`
+                     : `<i style="background:var(--line)"></i><span class="pm">${state[0].toUpperCase() + state.slice(1)}</span> ${purPick ? '▴' : '▾'}`;
+  }
   hu.className = 'hum' + (s.humidity > 65 ? ' high' : '');
 
   const st = $('#status');
@@ -846,13 +867,29 @@ async function commitSetpoint(v) {
 
 function renderModes() {
   const s = rooms[current]; if (!s) return;
-  $('#modes').innerHTML = MODES.map(m => `<button data-mode="${m.id}" aria-pressed="${s.mode === m.id}">${m.label}</button>`).join('');
+  const m = $('#modes');
+  if (purPick && s.air) {                                   // réglages du purificateur à la place des modes du radiateur
+    const c = purChoice(s.air);
+    m.classList.add('pur'); m.setAttribute('aria-label', 'Purificateur');
+    m.innerHTML = ['auto', 'sleep', 'pet', 'off', '1', '2', '3', '4']
+      .map(k => `<button data-pur="${k}" aria-pressed="${c === k && !s.air.paused}">${PUR_LABEL[k]}</button>`).join('');
+    return;
+  }
+  m.classList.remove('pur'); m.setAttribute('aria-label', 'Mode');
+  m.innerHTML = MODES.map(x => `<button data-mode="${x.id}" aria-pressed="${s.mode === x.id}">${x.label}</button>`).join('');
 }
 $('#modes').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.pur) {
+    purPick = false;
+    b.setAttribute('aria-pressed', 'true');
+    try { await api.purifier(b.dataset.pur); (await api.rooms()).forEach(r => rooms[r.id] = r); } catch (err) { showConn(err); }
+    renderAll(); return;
+  }
   try { rooms[current] = await api.set(current, { mode: b.dataset.mode }); } catch (err) { showConn(err); }
   renderAll();
 });
+$('#airline').addEventListener('click', () => { purPick = !purPick; renderAll(); });
 
 /* =========================================================
    PRÉSENCE
@@ -1204,6 +1241,7 @@ async function renderInfos() {
     window: /capteur/.test(e.reason || '') ? 'Fenêtre ouverte' : /manuel/.test(e.reason || '') ? 'Fenêtre ouverte (signalée)' : 'Fenêtre ouverte devinée (température)',
     window_end: /capteur, (\d+)/.test(e.reason || '') ? `Fenêtre fermée, ouverte ${e.reason.match(/(\d+) min/)[1]} min` : 'Fenêtre fermée',
     purifier_off: 'Purificateur éteint (fenêtre ouverte)', purifier_on: 'Purificateur rallumé',
+    purifier_set: `Purificateur : ${e.reason || ''}`,
     boost: `Boost ${e.reason || ''}`.trim(), boost_end: 'Boost arrêté',
   }[e.type]);
   const list = (evts || []).filter(e => (e.room === current || /^purifier/.test(e.type)) && inDay(e) && label(e));
@@ -1240,6 +1278,7 @@ async function fillForm() {
   f.notifWinNight.checked = regSched?.notifyWinNight !== false;
   f.winLong.value = String(regSched?.winLongMin ?? 30);
   f.purOn.checked = regSched?.purifierPause !== false;
+  f.purAway.checked = regSched?.purifierAway !== false;
   f.purRoom.value = regSched?.purifierRoom || 'any';
   f.ntfyTopic.value = regSched?.ntfyTopic || f.ntfyTopic.value || `chauffage-${Math.random().toString(36).slice(2, 8)}${Math.random().toString(36).slice(2, 8)}`;
   updateBandHint();
@@ -1263,7 +1302,7 @@ $('#form').addEventListener('submit', async e => {
     tuyaExpiry: f.tuyaExp.value || null, autoPresence: f.autoPres.checked,
     notify: f.notifOn.checked, notifyMode: f.notifMode.checked, notifyWeekly: f.notifWeek.checked, notifyVmc: f.notifVmc.checked, ntfyTopic: f.ntfyTopic.value.trim() || null,
     notifyWinAway: f.notifWinAway.checked, notifyWinLong: f.notifWinLong.checked, notifyWinNight: f.notifWinNight.checked, winLongMin: +f.winLong.value,
-    purifierPause: f.purOn.checked, purifierRoom: f.purRoom.value,
+    purifierPause: f.purOn.checked, purifierRoom: f.purRoom.value, purifierAway: f.purAway.checked,
   };
   cfg = readForm(); store.save(cfg);
   reg.costs = { power: cfg.power, priceHP: cfg.priceHP, priceHC: cfg.priceHC, hc: cfg.hc };
@@ -1275,7 +1314,8 @@ $('#form').addEventListener('submit', async e => {
     || (regSched.notifyWeekly !== false) !== reg.notifyWeekly || (regSched.notifyVmc !== false) !== reg.notifyVmc || JSON.stringify(regSched.costs || null) !== JSON.stringify(reg.costs) || (regSched.ntfyTopic ?? null) !== reg.ntfyTopic
     || (regSched.notifyWinAway !== false) !== reg.notifyWinAway || (regSched.notifyWinLong !== false) !== reg.notifyWinLong
     || (regSched.notifyWinNight !== false) !== reg.notifyWinNight || (regSched.winLongMin ?? 30) !== reg.winLongMin
-    || (regSched.purifierPause !== false) !== reg.purifierPause || (regSched.purifierRoom || 'any') !== reg.purifierRoom);
+    || (regSched.purifierPause !== false) !== reg.purifierPause || (regSched.purifierRoom || 'any') !== reg.purifierRoom
+    || (regSched.purifierAway !== false) !== reg.purifierAway);
   if (wasDemo === cfg.demo && changed) {
     try { regSched = await api.saveSchedule({ ...regSched, ...reg }); }
     catch (err) { $('#msg').textContent = `Enregistré sur ce téléphone, mais la régulation n’a pas pu être envoyée : ${err.message}`; }
