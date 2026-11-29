@@ -142,6 +142,9 @@ input[type=text],input[type=number],input[type=password],input[type=url],form se
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);
   padding:6px 0 calc(6px + env(safe-area-inset-bottom,0));display:grid;grid-template-columns:repeat(4,1fr)}
 .profline{text-align:center;color:var(--muted);font-size:.9rem;margin:4px 0 0}
+.retline{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:6px;margin-top:10px;font-size:.88rem;color:var(--muted)}
+.retline button{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:16px;padding:6px 12px;font-weight:600;font-size:.88rem;font-family:inherit}
+.retline .linkbtn{border:0;background:none;padding:6px 4px;color:var(--muted);font-weight:500;text-decoration:underline}
 .linkbtn{border:0;background:none;color:var(--cool);font-weight:600;padding:0 0 0 6px;font-size:.9rem}
 .card{background:var(--surface);border-radius:16px;padding:18px;margin-top:18px}
 .card .big{display:block;font-size:2.2rem;font-weight:800;letter-spacing:-.02em;line-height:1.1;margin:2px 0 4px}
@@ -183,7 +186,9 @@ body.fit .modes{margin-top:14px}
 body.fit .wrap{display:flex;flex-direction:column;height:calc(100svh - env(safe-area-inset-top,0px) - 28px)}
 body.fit #tab-thermo{flex:1;display:flex;flex-direction:column;min-height:0}
 body.fit #tab-thermo .dial{margin-top:auto}
-body.fit #tab-thermo .profline{margin-bottom:auto}
+body.fit #tab-thermo .profline{margin-bottom:0}
+body.fit #tab-thermo .retline{margin-bottom:auto}
+body.fit #tab-thermo .retline[hidden]{display:flex !important;visibility:hidden;height:0;margin:0 0 auto}
 body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
 @media (prefers-reduced-motion: no-preference){ .arc{transition:stroke .4s} }
 </style>
@@ -216,6 +221,7 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
     </div>
     <p class="status" id="status"></p>
     <p class="profline" id="profline"></p>
+    <div class="retline" id="retline" hidden></div>
     <button type="button" class="airline" id="airline" hidden aria-label="Régler le purificateur"></button>
     <div class="modes" id="modes" role="group" aria-label="Mode"></div>
   </section>
@@ -627,6 +633,7 @@ const mock = (() => {
   const view = room => {
     const tg = target(room, sched, presence, Date.now());
     return { id: room.id, temp: room.temp, setpoint: tg.sp, mode: room.mode, heating: room.heating, updated: room.updated,
+      returnAt: tg.profile === 'absent' && tg.source === 'manuel' ? presence?.returnAt ?? null : null,
       profile: tg.profile, source: tg.source, until: tg.until, manual: tg.manual, manualUntil: room.manualUntil,
       window: room.windowUntil > Date.now() ? room.windowUntil : null,
       boost: room.boostUntil > Date.now() ? room.boostUntil : null, humidity: room.humidity,
@@ -1471,7 +1478,33 @@ function showConn(err) {
   p.className = 'pill' + (min > 15 ? ' warn' : '');
 }
 
-function renderAll() { renderRooms(); renderDial(); renderModes(); if (tab === 'infos') renderInfos(); }
+/* Personne à l'appart : « Retour dans 1 h · 2 h · 3 h · 4 h » sur l'accueil, pour que ce soit chaud à l'arrivée */
+let retChange = false;
+function renderReturn() {
+  const s = rooms[current], el = $('#retline');
+  const show = s && s.profile === 'absent';
+  el.hidden = !show;
+  if (!show) { retChange = false; el.innerHTML = ''; return; }
+  if (s.returnAt && !retChange) {
+    el.innerHTML = `Retour prévu vers <b style="color:var(--ink)">${hhmm(s.returnAt)}</b><button class="linkbtn" data-ret="change">changer</button>`;
+    return;
+  }
+  el.innerHTML = `Retour dans ${[1, 2, 3, 4].map(h => `<button data-ret="${h}">${h} h</button>`).join('')}`
+    + (s.returnAt ? `<button class="linkbtn" data-ret="cancel">je ne sais pas</button>` : '');
+}
+$('#retline').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-ret]'); if (!b) return;
+  const v = b.dataset.ret;
+  if (v === 'change') { retChange = true; renderReturn(); return; }
+  retChange = false;
+  try {
+    if (v === 'cancel') await api.presenceAction('planning');
+    else await api.presenceAction('away', undefined, Math.round((Date.now() + +v * 36e5) / 3e5) * 3e5);   // arrondi aux 5 min
+    (await api.rooms()).forEach(r => rooms[r.id] = r);
+  } catch (err) { showConn(err); }
+  renderAll();
+});
+function renderAll() { renderRooms(); renderDial(); renderModes(); renderReturn(); if (tab === 'infos') renderInfos(); }
 /* Alerte : chauffage plus piloté, Worker injoignable, essai Tuya bientôt fini */
 let lastHealth = null;
 const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
@@ -1577,9 +1610,8 @@ refresh();
 async function routeHash() {
   if (location.hash !== '#retour') return;
   history.replaceState(null, '', location.pathname + location.search);
-  document.querySelector('nav button[data-tab="presence"]').click();
-  await loadPresence(true);
-  openReturn();
+  document.querySelector('nav button[data-tab="thermo"]').click();   // les boutons « Retour dans 1 h… » sont sur l'accueil
+  retChange = true; renderAll();
 }
 routeHash(); window.addEventListener('hashchange', routeHash);
 setInterval(refresh, cfg.demo ? 3000 : 30000);
