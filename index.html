@@ -367,6 +367,9 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
       <h2 style="margin:12px 0 0">Présence automatique</h2>
       <label class="check"><input type="checkbox" name="autoPres">Savoir qui est là grâce au Wi-Fi de vos téléphones</label>
       <p class="hint" style="margin-top:-4px">Personne au Wi-Fi depuis 15 min : profil Absent. Quelqu’un rentre : À la maison, même si le planning dit Absent. Nécessite les Raccourcis iPhone sur vos deux téléphones (voir le README). Commun à vos deux téléphones.</p>
+      <h2 style="margin:12px 0 0">Lampes</h2>
+      <label class="check"><input type="checkbox" name="lightsAway">Éteindre les lampes quand tout le monde est parti</label>
+      <label class="check"><input type="checkbox" name="lightsReturn">Allumer la lampe du canapé quand quelqu’un rentre et qu’il fait nuit</label>
       <h2 style="margin:12px 0 0">Notifications</h2>
       <label class="check"><input type="checkbox" name="notifOn">Recevoir les alertes sur l’iPhone (app ntfy)</label>
       <label class="check"><input type="checkbox" name="notifMode">Prévenir aussi quand l’appart passe en Absent, À la maison ou Vacances</label>
@@ -831,7 +834,10 @@ function renderDial() {
   const st = $('#status');
   st.className = 'status' + (s.heating ? ' on' : '');
   st.textContent = {
-    auto: s.heating ? `Chauffe pour atteindre ${spText(sp)}${etaText(s, sp)}` : sp == null ? 'Chauffage coupé par le profil' : 'Consigne tenue, radiateur au repos',
+    auto: s.heating ? `Chauffe pour atteindre ${spText(sp)}${etaText(s, sp)}`
+      : s.profile === 'absent' && !s.manual ? 'Vous êtes absents, chauffage au repos'
+      : s.profile === 'vacances' ? 'Vacances, chauffage en hors-gel'
+      : sp == null ? 'Chauffage coupé par le profil' : 'Consigne tenue, radiateur au repos',
     confort: 'Confort forcé, le bouton du radiateur décide',
     eco: 'Eco forcé',
     horsgel: 'Chauffage coupé',
@@ -865,6 +871,11 @@ function renderDial() {
   else if (s.contact?.open && s.windowCut !== false) pl.textContent = 'Le chauffage reprendra tout seul à la fermeture';
   else if (s.mode !== 'auto') pl.innerHTML = `Mode ${(MODES.find(x => x.id === s.mode)?.label || s.mode)} forcé<button class="linkbtn" id="backProfile">Revenir en Auto</button>`;
   else if (s.manual) pl.innerHTML = `Consigne manuelle ${untilText(s.manualUntil)}<button class="linkbtn" id="backProfile">Revenir au profil</button>`;
+  // Absent / Vacances au repos : l'état le dit déjà, on ne garde que l'échéance éventuelle (« Jusqu'à 18:00 »)
+  else if ((s.profile === 'absent' || s.profile === 'vacances') && !s.heating) {
+    const u = untilText(s.until, s.source);
+    pl.textContent = u ? u[0].toUpperCase() + u.slice(1) : '';
+  }
   else pl.textContent = `${profName(s.profile)} ${untilText(s.until, s.source)}`.trim();
 
   $('#minus').disabled = $('#plus').disabled = s.mode !== 'auto';
@@ -1370,9 +1381,10 @@ async function renderInfos() {
     window_end: /capteur, (\d+)/.test(e.reason || '') ? `Fenêtre fermée, ouverte ${e.reason.match(/(\d+) min/)[1]} min` : 'Fenêtre fermée',
     purifier_off: 'Purificateur éteint (fenêtre ouverte)', purifier_on: 'Purificateur rallumé',
     purifier_set: `Purificateur : ${e.reason || ''}`,
+    lights_off: 'Lampes éteintes (personne)', lights_on: 'Lampe du canapé allumée (retour)',
     boost: `Boost ${e.reason || ''}`.trim(), boost_end: 'Boost arrêté',
   }[e.type]);
-  const list = (evts || []).filter(e => (e.room === current || /^purifier/.test(e.type)) && inDay(e) && label(e));
+  const list = (evts || []).filter(e => (e.room === current || /^(purifier|lights)/.test(e.type)) && inDay(e) && label(e));
   $('#log').innerHTML = list.length
     ? list.map(e => `<li><time>${hhmm(e.t)}</time><span>${label(e)}</span><span class="t">${e.temp == null ? '' : fmt(e.temp) + ' °C'}</span></li>`).join('')
     : `<li class="empty">Aucun déclenchement pour ${roomName(current)} ce jour-là.</li>`;
@@ -1407,6 +1419,8 @@ async function fillForm() {
   f.notifWinAired.checked = regSched?.notifyWinAired !== false;
   f.winNb.checked = regSched?.windowNeighbors !== false;
   f.hcPre.checked = regSched?.hcPreheat === true;
+  f.lightsAway.checked = regSched?.lightsAway !== false;
+  f.lightsReturn.checked = regSched?.lightsReturn !== false;
   f.winLong.value = String(regSched?.winLongMin ?? 30);
   f.purOn.checked = regSched?.purifierPause !== false;
   f.purAway.checked = regSched?.purifierAway !== false;
@@ -1434,6 +1448,7 @@ $('#form').addEventListener('submit', async e => {
     notify: f.notifOn.checked, notifyMode: f.notifMode.checked, notifyWeekly: f.notifWeek.checked, notifyVmc: f.notifVmc.checked, ntfyTopic: f.ntfyTopic.value.trim() || null,
     notifyWinAway: f.notifWinAway.checked, notifyWinLong: f.notifWinLong.checked, notifyWinNight: f.notifWinNight.checked, winLongMin: +f.winLong.value,
     notifyWinAired: f.notifWinAired.checked, windowNeighbors: f.winNb.checked, hcPreheat: f.hcPre.checked,
+    lightsAway: f.lightsAway.checked, lightsReturn: f.lightsReturn.checked,
     purifierPause: f.purOn.checked, purifierRoom: f.purRoom.value, purifierAway: f.purAway.checked,
   };
   cfg = readForm(); store.save(cfg);
@@ -1449,7 +1464,8 @@ $('#form').addEventListener('submit', async e => {
     || (regSched.purifierPause !== false) !== reg.purifierPause || (regSched.purifierRoom || 'any') !== reg.purifierRoom
     || (regSched.purifierAway !== false) !== reg.purifierAway
     || (regSched.notifyWinAired !== false) !== reg.notifyWinAired || (regSched.windowNeighbors !== false) !== reg.windowNeighbors
-    || (regSched.hcPreheat === true) !== reg.hcPreheat);
+    || (regSched.hcPreheat === true) !== reg.hcPreheat
+    || (regSched.lightsAway !== false) !== reg.lightsAway || (regSched.lightsReturn !== false) !== reg.lightsReturn);
   if (wasDemo === cfg.demo && changed) {
     try { regSched = await api.saveSchedule({ ...regSched, ...reg }); }
     catch (err) { $('#msg').textContent = `Enregistré sur ce téléphone, mais la régulation n’a pas pu être envoyée : ${err.message}`; }
