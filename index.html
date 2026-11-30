@@ -59,9 +59,16 @@ h1{font-size:1.5rem;font-weight:800;margin:0;letter-spacing:-.01em}
 .hum{display:flex;flex-wrap:wrap;justify-content:center;column-gap:10px;max-width:78%;margin-left:auto;margin-right:auto}
 .hum span{white-space:nowrap}
 .wakedays{display:grid;gap:6px}
-.wakedays .wd{display:grid;grid-template-columns:auto 1fr 120px;align-items:center;gap:10px}
-.wakedays .wd input[type=time]{width:100%;min-width:0}
+.wakedays{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.wakedays .wd{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:12px;padding:8px 12px;color:var(--ink);font-size:1rem}
+.wakedays .wd + .wd{border-top:1px solid var(--line)}
+.wakedays .wd input[type=checkbox]{width:20px;height:20px;margin:0}
+.wakedays .wd input[type=time]{-webkit-appearance:none;appearance:none;box-sizing:border-box;width:96px;height:38px;line-height:38px;padding:0 10px;
+  border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:600 1rem/38px inherit;font-variant-numeric:tabular-nums;text-align:center}
+.wakedays .wd input[type=time]::-webkit-date-and-time-value{text-align:center;margin:0}
 .wakedays .wd input[type=time]:disabled{opacity:.35}
+.wakedays .wd.off{color:var(--muted)}
+.wakedays .wd label{color:inherit;font-size:1rem;font-weight:500;margin:0;display:block}
 .airline{display:block;margin:14px auto 0;border:0;background:none;padding:4px 10px;border-radius:14px;font-size:.85rem;color:var(--muted);font-family:inherit}
 .airline.open{background:var(--surface)}
 .airline .pm{color:var(--ink)}
@@ -1497,7 +1504,7 @@ function renderWake(w) {
   f.wakeMode.value = w.mode;
   $('#wakeDays').innerHTML = WAKE_DAYS.map(([d, name]) => {
     const v = w.days[d];
-    return `<label class="wd check"><input type="checkbox" data-wd="${d}" ${v ? 'checked' : ''}>${name}<input type="time" data-wt="${d}" value="${v || '06:45'}" ${v ? '' : 'disabled'}></label>`;
+    return `<div class="wd${v ? '' : ' off'}"><input type="checkbox" id="wd${d}" data-wd="${d}" ${v ? 'checked' : ''} aria-label="${name}"><label for="wd${d}">${name}</label><input type="time" data-wt="${d}" value="${v || '06:45'}" ${v ? '' : 'disabled'} aria-label="Heure du ${name.toLowerCase()}"></div>`;
   }).join('');
   syncWakeMode();
 }
@@ -1520,6 +1527,7 @@ function readWake() {
 $('#wakeDays').addEventListener('change', e => {
   const d = e.target.dataset.wd; if (d == null) return;
   $(`#wakeDays [data-wt="${d}"]`).disabled = !e.target.checked;
+  e.target.closest('.wd').classList.toggle('off', !e.target.checked);
 });
 $('#form').wakeMode.addEventListener('change', syncWakeMode);
 
