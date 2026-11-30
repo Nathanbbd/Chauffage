@@ -58,6 +58,10 @@ h1{font-size:1.5rem;font-weight:800;margin:0;letter-spacing:-.01em}
 .hum.high .h{color:var(--warn)}
 .hum{display:flex;flex-wrap:wrap;justify-content:center;column-gap:10px;max-width:78%;margin-left:auto;margin-right:auto}
 .hum span{white-space:nowrap}
+.wakedays{display:grid;gap:6px}
+.wakedays .wd{display:grid;grid-template-columns:auto 1fr 120px;align-items:center;gap:10px}
+.wakedays .wd input[type=time]{width:100%;min-width:0}
+.wakedays .wd input[type=time]:disabled{opacity:.35}
 .airline{display:block;margin:14px auto 0;border:0;background:none;padding:4px 10px;border-radius:14px;font-size:.85rem;color:var(--muted);font-family:inherit}
 .airline.open{background:var(--surface)}
 .airline .pm{color:var(--ink)}
@@ -370,6 +374,11 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
       <h2 style="margin:12px 0 0">Lampes</h2>
       <label class="check"><input type="checkbox" name="lightsAway">Éteindre les lampes quand tout le monde est parti</label>
       <label class="check"><input type="checkbox" name="lightsReturn">Allumer la lampe du canapé quand quelqu’un rentre et qu’il fait nuit</label>
+      <h2 style="margin:12px 0 0">Réveil</h2>
+      <label>Lampe de la chambre au réveil
+        <select name="wakeMode"><option value="manual">Manuel : une heure par jour</option><option value="auto">Auto : alarme du programme de sommeil</option><option value="off">Désactivé</option></select></label>
+      <div class="wakedays" id="wakeDays"></div>
+      <p class="hint" style="margin-top:-4px" id="wakeHint">À l’heure choisie, la lampe s’allume à 10 % en lumière chaude et monte jusqu’à 100 % en 10 min. Rien les jours décochés, ni quand vous êtes absents ou en vacances. Si vous l’éteignez pendant la montée, elle reste éteinte.</p>
       <h2 style="margin:12px 0 0">Notifications</h2>
       <label class="check"><input type="checkbox" name="notifOn">Recevoir les alertes sur l’iPhone (app ntfy)</label>
       <label class="check"><input type="checkbox" name="notifMode">Prévenir aussi quand l’appart passe en Absent, À la maison ou Vacances</label>
@@ -1381,6 +1390,7 @@ async function renderInfos() {
     window_end: /capteur, (\d+)/.test(e.reason || '') ? `Fenêtre fermée, ouverte ${e.reason.match(/(\d+) min/)[1]} min` : 'Fenêtre fermée',
     purifier_off: 'Purificateur éteint (fenêtre ouverte)', purifier_on: 'Purificateur rallumé',
     purifier_set: `Purificateur : ${e.reason || ''}`,
+    wake_light: /^alarme/.test(e.reason || '') ? 'Lampe du réveil (alarme)' : `Lampe du réveil (${e.reason || ''})`,
     lights_off: 'Lampes éteintes (personne)', lights_on: 'Lampe du canapé allumée (retour)',
     boost: `Boost ${e.reason || ''}`.trim(), boost_end: 'Boost arrêté',
   }[e.type]);
@@ -1421,6 +1431,7 @@ async function fillForm() {
   f.hcPre.checked = regSched?.hcPreheat === true;
   f.lightsAway.checked = regSched?.lightsAway !== false;
   f.lightsReturn.checked = regSched?.lightsReturn !== false;
+  renderWake(regSched?.wake);
   f.winLong.value = String(regSched?.winLongMin ?? 30);
   f.purOn.checked = regSched?.purifierPause !== false;
   f.purAway.checked = regSched?.purifierAway !== false;
@@ -1449,6 +1460,7 @@ $('#form').addEventListener('submit', async e => {
     notifyWinAway: f.notifWinAway.checked, notifyWinLong: f.notifWinLong.checked, notifyWinNight: f.notifWinNight.checked, winLongMin: +f.winLong.value,
     notifyWinAired: f.notifWinAired.checked, windowNeighbors: f.winNb.checked, hcPreheat: f.hcPre.checked,
     lightsAway: f.lightsAway.checked, lightsReturn: f.lightsReturn.checked,
+    wake: readWake(),
     purifierPause: f.purOn.checked, purifierRoom: f.purRoom.value, purifierAway: f.purAway.checked,
   };
   cfg = readForm(); store.save(cfg);
@@ -1465,7 +1477,8 @@ $('#form').addEventListener('submit', async e => {
     || (regSched.purifierAway !== false) !== reg.purifierAway
     || (regSched.notifyWinAired !== false) !== reg.notifyWinAired || (regSched.windowNeighbors !== false) !== reg.windowNeighbors
     || (regSched.hcPreheat === true) !== reg.hcPreheat
-    || (regSched.lightsAway !== false) !== reg.lightsAway || (regSched.lightsReturn !== false) !== reg.lightsReturn);
+    || (regSched.lightsAway !== false) !== reg.lightsAway || (regSched.lightsReturn !== false) !== reg.lightsReturn
+    || JSON.stringify(normWake(regSched.wake)) !== JSON.stringify(reg.wake));
   if (wasDemo === cfg.demo && changed) {
     try { regSched = await api.saveSchedule({ ...regSched, ...reg }); }
     catch (err) { $('#msg').textContent = `Enregistré sur ce téléphone, mais la régulation n’a pas pu être envoyée : ${err.message}`; }
@@ -1473,6 +1486,43 @@ $('#form').addEventListener('submit', async e => {
   if (wasDemo !== cfg.demo) location.reload(); else refresh();
 });
 /* Export : un fichier JSON avec les relevés, le journal et les réglages utiles, à partager */
+/* Réveil : une heure par jour (lundi → dimanche), case décochée = pas de réveil ce jour-là */
+const WAKE_DAYS = [[1, 'Lundi'], [2, 'Mardi'], [3, 'Mercredi'], [4, 'Jeudi'], [5, 'Vendredi'], [6, 'Samedi'], [0, 'Dimanche']];
+const WAKE_DEFAULT = { mode: 'manual', days: { 1: '06:45', 2: '06:45', 3: '06:45', 4: '06:45', 5: '06:45', 6: null, 0: null } };
+const normWake = w => ({ mode: w?.mode || WAKE_DEFAULT.mode,
+  days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, (w?.days || WAKE_DEFAULT.days)[d] || null])) });
+function renderWake(w) {
+  w = normWake(w);
+  const f = $('#form');
+  f.wakeMode.value = w.mode;
+  $('#wakeDays').innerHTML = WAKE_DAYS.map(([d, name]) => {
+    const v = w.days[d];
+    return `<label class="wd check"><input type="checkbox" data-wd="${d}" ${v ? 'checked' : ''}>${name}<input type="time" data-wt="${d}" value="${v || '06:45'}" ${v ? '' : 'disabled'}></label>`;
+  }).join('');
+  syncWakeMode();
+}
+function syncWakeMode() {
+  const m = $('#form').wakeMode.value;
+  $('#wakeDays').hidden = m !== 'manual';
+  $('#wakeHint').textContent = m === 'manual'
+    ? 'À l’heure choisie, la lampe s’allume à 10 % en lumière chaude et monte jusqu’à 100 % en 10 min. Rien les jours décochés, ni quand vous êtes absents ou en vacances. Si vous l’éteignez pendant la montée, elle reste éteinte.'
+    : m === 'auto' ? 'La lampe monte en 10 min dès que l’alarme du programme de sommeil sonne (raccourci « Sommeil → Réveil », voir le README).'
+    : 'La lampe ne s’allume jamais toute seule le matin.';
+}
+function readWake() {
+  const days = {};
+  for (const [d] of WAKE_DAYS) {
+    const on = $(`#wakeDays [data-wd="${d}"]`)?.checked, t = $(`#wakeDays [data-wt="${d}"]`)?.value;
+    days[d] = on && t ? t : null;
+  }
+  return { mode: $('#form').wakeMode.value, days };
+}
+$('#wakeDays').addEventListener('change', e => {
+  const d = e.target.dataset.wd; if (d == null) return;
+  $(`#wakeDays [data-wt="${d}"]`).disabled = !e.target.checked;
+});
+$('#form').wakeMode.addEventListener('change', syncWakeMode);
+
 /* Lien de la version simple, avec l'adresse du Worker et le code d'accès de ce téléphone */
 $('#shareSimple').onclick = async () => {
   if (cfg.demo || !cfg.workerUrl || !cfg.token) { $('#shareHint').textContent = 'Connecte d’abord l’app au Worker (adresse et code d’accès).'; return; }
