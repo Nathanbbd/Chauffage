@@ -174,6 +174,10 @@ input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;min-wi
 .slot .x{border:0;background:none;font-size:1.3rem;color:var(--muted)}
 .add{width:100%;border:1px dashed var(--line);background:none;border-radius:10px;padding:9px;color:var(--muted);font-weight:600;margin-top:4px}
 nav button{border:0;background:none;padding:10px 0;font-weight:600;color:var(--muted);font-size:.95rem}
+/* Version simple (Jade) : seulement Thermostat et Infos */
+body.simple nav{grid-template-columns:repeat(2,1fr)}
+body.simple nav button[data-tab="presence"], body.simple nav button[data-tab="reglages"]{display:none}
+body.simple #minus, body.simple #plus{display:none !important}   /* consigne non modifiable : seulement le Boost */
 nav button[aria-current="page"]{color:var(--ink)}
 /* Onglet Thermostat : tout tient dans l'écran, le cadran s'adapte à la hauteur dispo */
 body.fit .wrap{padding-bottom:calc(72px + env(safe-area-inset-bottom,0px))}
@@ -335,6 +339,7 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
         <label>Prix heures creuses (€/kWh)<input type="number" name="priceHC" min="0" step="0.0001"></label>
       </div>
       <label>Plages heures creuses<input type="text" name="hc" placeholder="22:00-06:00 ou 01:30-07:30, 12:30-14:30" autocomplete="off"></label>
+      <label class="check"><input type="checkbox" name="hcPre">En semaine, chauffer pendant les heures creuses avant le réveil et le retour (si elles finissent moins d’1 h 30 avant)</label>
       <p class="hint" style="margin-top:-4px">Indiquées sur ta facture ou ton espace client. Plusieurs plages : sépare-les par une virgule.</p>
       <h2 style="margin:12px 0 0">Régulation</h2>
       <label>Quand couper le chauffage
@@ -391,6 +396,8 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
       <h2 style="margin:12px 0 0">Données</h2>
       <button type="button" class="btn alt" id="diagBtn">Vérifier les capteurs et le purificateur</button>
       <pre class="hint" id="diagOut" style="white-space:pre-wrap;word-break:break-word;font-size:.8rem" hidden></pre>
+      <button type="button" class="btn alt" id="shareSimple" style="margin-top:8px">Lien pour Jade (Thermostat + Infos)</button>
+      <p class="hint" id="shareHint" style="margin:4px 0 0">Ce lien contient le code d’accès : envoie-le seulement à Jade. Sur son iPhone : ouvrir le lien dans Safari, puis Partager → Sur l’écran d’accueil.</p>
       <button type="button" class="btn alt" id="exportHist" style="margin-top:8px">Exporter les mesures (7 jours)</button>
       <button type="button" class="btn alt" id="resetHist" style="color:var(--heat);border-color:var(--heat);margin-top:8px">Effacer l’historique des mesures</button>
       <p class="hint" style="margin-top:-4px">Efface les relevés de température, la courbe et le journal des déclenchements, pour vous deux. Le planning, les consignes et les réglages sont conservés.</p>
@@ -549,6 +556,19 @@ const store = {
 };
 let cfg = store.load();
 if (cfg.priceHP == null) cfg = { ...cfg, priceHP: DEFAULTS.priceHP, priceHC: DEFAULTS.priceHC, hc: DEFAULTS.hc };
+/* Lien d'installation de la version simple (Thermostat + Infos) : …#simple=<Worker et code, en base64>.
+   Le lien reste dans l'adresse pour qu'« Ajouter à l'écran d'accueil » le garde ; « #complet » rend tous les onglets. */
+(() => {
+  const m = location.hash.match(/^#simple=([A-Za-z0-9_-]+)$/);
+  if (m) {
+    try {
+      const { w, t } = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')))));
+      if (/^https:\/\//.test(w) && t) { cfg = { ...cfg, demo: false, workerUrl: w, token: t, view: 'simple' }; store.save(cfg); }
+    } catch {}
+  } else if (location.hash === '#complet') { cfg = { ...cfg, view: null }; store.save(cfg); history.replaceState(null, '', location.pathname + location.search); }
+  document.body.classList.toggle('simple', cfg.view === 'simple');
+})();
+window.addEventListener('hashchange', () => { if (/^#(simple=|complet$)/.test(location.hash)) location.reload(); });
 
 /* =========================================================
    API (contrat du Worker, voir worker/src/index.js)
@@ -894,8 +914,8 @@ $('#boost').onclick = async () => {
   try { rooms[current] = await api.set(current, { boost: false }); } catch (err) { showConn(err); }
   renderAll();
 };
-$('#minus').onclick = () => nudge(-1);
-$('#plus').onclick = () => nudge(1);
+$('#minus').onclick = () => { if (cfg.view !== 'simple') nudge(-1); };
+$('#plus').onclick = () => { if (cfg.view !== 'simple') nudge(1); };
 async function commitSetpoint(v) {
   try { rooms[current] = await api.set(current, { setpoint: v }); } catch (err) { showConn(err); }
   pendingSp = null; renderAll();
@@ -1386,6 +1406,7 @@ async function fillForm() {
   f.notifWinNight.checked = regSched?.notifyWinNight !== false;
   f.notifWinAired.checked = regSched?.notifyWinAired !== false;
   f.winNb.checked = regSched?.windowNeighbors !== false;
+  f.hcPre.checked = regSched?.hcPreheat === true;
   f.winLong.value = String(regSched?.winLongMin ?? 30);
   f.purOn.checked = regSched?.purifierPause !== false;
   f.purAway.checked = regSched?.purifierAway !== false;
@@ -1412,7 +1433,7 @@ $('#form').addEventListener('submit', async e => {
     tuyaExpiry: f.tuyaExp.value || null, autoPresence: f.autoPres.checked,
     notify: f.notifOn.checked, notifyMode: f.notifMode.checked, notifyWeekly: f.notifWeek.checked, notifyVmc: f.notifVmc.checked, ntfyTopic: f.ntfyTopic.value.trim() || null,
     notifyWinAway: f.notifWinAway.checked, notifyWinLong: f.notifWinLong.checked, notifyWinNight: f.notifWinNight.checked, winLongMin: +f.winLong.value,
-    notifyWinAired: f.notifWinAired.checked, windowNeighbors: f.winNb.checked,
+    notifyWinAired: f.notifWinAired.checked, windowNeighbors: f.winNb.checked, hcPreheat: f.hcPre.checked,
     purifierPause: f.purOn.checked, purifierRoom: f.purRoom.value, purifierAway: f.purAway.checked,
   };
   cfg = readForm(); store.save(cfg);
@@ -1427,7 +1448,8 @@ $('#form').addEventListener('submit', async e => {
     || (regSched.notifyWinNight !== false) !== reg.notifyWinNight || (regSched.winLongMin ?? 30) !== reg.winLongMin
     || (regSched.purifierPause !== false) !== reg.purifierPause || (regSched.purifierRoom || 'any') !== reg.purifierRoom
     || (regSched.purifierAway !== false) !== reg.purifierAway
-    || (regSched.notifyWinAired !== false) !== reg.notifyWinAired || (regSched.windowNeighbors !== false) !== reg.windowNeighbors);
+    || (regSched.notifyWinAired !== false) !== reg.notifyWinAired || (regSched.windowNeighbors !== false) !== reg.windowNeighbors
+    || (regSched.hcPreheat === true) !== reg.hcPreheat);
   if (wasDemo === cfg.demo && changed) {
     try { regSched = await api.saveSchedule({ ...regSched, ...reg }); }
     catch (err) { $('#msg').textContent = `Enregistré sur ce téléphone, mais la régulation n’a pas pu être envoyée : ${err.message}`; }
@@ -1435,6 +1457,15 @@ $('#form').addEventListener('submit', async e => {
   if (wasDemo !== cfg.demo) location.reload(); else refresh();
 });
 /* Export : un fichier JSON avec les relevés, le journal et les réglages utiles, à partager */
+/* Lien de la version simple, avec l'adresse du Worker et le code d'accès de ce téléphone */
+$('#shareSimple').onclick = async () => {
+  if (cfg.demo || !cfg.workerUrl || !cfg.token) { $('#shareHint').textContent = 'Connecte d’abord l’app au Worker (adresse et code d’accès).'; return; }
+  const b64 = btoa(unescape(encodeURIComponent(JSON.stringify({ w: cfg.workerUrl, t: cfg.token })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const url = `${location.origin}${location.pathname}#simple=${b64}`;
+  try { if (navigator.share) { await navigator.share({ title: 'Chauffage', url }); return; } } catch (err) { if (err.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); $('#shareHint').textContent = 'Lien copié. Envoie-le à Jade en message privé.'; }
+  catch { $('#shareHint').textContent = url; }
+};
 /* Diagnostic : ce que Tuya renvoie pour chaque capteur de fenêtre, et la connexion VeSync */
 $('#diagBtn').onclick = async () => {
   const out = $('#diagOut'); out.hidden = false; out.textContent = 'Interrogation de Tuya et VeSync…';
