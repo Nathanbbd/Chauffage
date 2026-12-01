@@ -1513,7 +1513,7 @@ function syncWakeMode() {
   $('#wakeDays').hidden = m !== 'manual';
   $('#wakeHint').textContent = m === 'manual'
     ? 'À l’heure choisie, la lampe s’allume à 1 % en lumière chaude et monte très doucement jusqu’à 100 % en 10 min. Rien les jours décochés, ni quand vous êtes absents ou en vacances. Si vous l’éteignez pendant la montée, elle reste éteinte.'
-    : m === 'auto' ? 'L’heure vient de la prochaine alarme du programme de sommeil, envoyée chaque soir par le raccourci de vos iPhone (la plus tôt des deux). La lampe s’allume à 1 % à cette heure et monte en 10 min. Sans heure reçue, rien ne se passe.'
+    : m === 'auto' ? 'L’heure vient de la prochaine alarme du programme de sommeil, envoyée chaque soir par le raccourci de vos iPhone (la plus tardive des deux). La lampe s’allume à 1 % à cette heure et monte en 10 min. Sans heure reçue, rien ne se passe.'
     : 'La lampe ne s’allume jamais toute seule le matin.';
 }
 function readWake() {
