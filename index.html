@@ -397,6 +397,7 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
         <select name="winLong"><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 h</option></select></label>
       <label class="check"><input type="checkbox" name="notifWinNight">Fenêtre encore ouverte la nuit (profil Nuit, après 10 min)</label>
       <label class="check"><input type="checkbox" name="notifWinAired">« Tu peux fermer » quand la pièce est aérée</label>
+      <label class="check"><input type="checkbox" name="notifAiring">« Bon moment pour aérer » quand une pièce est humide et que l’air dehors est plus sec (en journée, au plus toutes les 4 h)</label>
       <label>Nom du sujet ntfy<input type="text" name="ntfyTopic" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <p class="hint" style="margin-top:-4px">Installe l’app gratuite ntfy, touche +, et abonne-toi à ce nom (le même sur vos deux téléphones). Garde-le pour vous : qui le connaît peut lire les alertes. Vous serez prévenus d’une panne de plus de 15 min, de la fin de l’essai Tuya et des fenêtres cochées ci-dessus, une seule fois par ouverture.</p>
       <button type="button" class="btn alt" id="notifTest">Envoyer une notification de test</button>
@@ -1434,6 +1435,7 @@ async function fillForm() {
   f.notifWinLong.checked = regSched?.notifyWinLong !== false;
   f.notifWinNight.checked = regSched?.notifyWinNight !== false;
   f.notifWinAired.checked = regSched?.notifyWinAired !== false;
+  f.notifAiring.checked = regSched?.notifyAiring !== false;
   f.winNb.checked = regSched?.windowNeighbors !== false;
   f.hcPre.checked = regSched?.hcPreheat === true;
   f.lightsAway.checked = regSched?.lightsAway !== false;
@@ -1465,7 +1467,7 @@ $('#form').addEventListener('submit', async e => {
     tuyaExpiry: f.tuyaExp.value || null, autoPresence: f.autoPres.checked,
     notify: f.notifOn.checked, notifyMode: f.notifMode.checked, notifyWeekly: f.notifWeek.checked, notifyVmc: f.notifVmc.checked, ntfyTopic: f.ntfyTopic.value.trim() || null,
     notifyWinAway: f.notifWinAway.checked, notifyWinLong: f.notifWinLong.checked, notifyWinNight: f.notifWinNight.checked, winLongMin: +f.winLong.value,
-    notifyWinAired: f.notifWinAired.checked, windowNeighbors: f.winNb.checked, hcPreheat: f.hcPre.checked,
+    notifyWinAired: f.notifWinAired.checked, notifyAiring: f.notifAiring.checked, windowNeighbors: f.winNb.checked, hcPreheat: f.hcPre.checked,
     lightsAway: f.lightsAway.checked, lightsReturn: f.lightsReturn.checked,
     wake: readWake(),
     purifierPause: f.purOn.checked, purifierRoom: f.purRoom.value, purifierAway: f.purAway.checked,
@@ -1482,7 +1484,7 @@ $('#form').addEventListener('submit', async e => {
     || (regSched.notifyWinNight !== false) !== reg.notifyWinNight || (regSched.winLongMin ?? 30) !== reg.winLongMin
     || (regSched.purifierPause !== false) !== reg.purifierPause || (regSched.purifierRoom || 'any') !== reg.purifierRoom
     || (regSched.purifierAway !== false) !== reg.purifierAway
-    || (regSched.notifyWinAired !== false) !== reg.notifyWinAired || (regSched.windowNeighbors !== false) !== reg.windowNeighbors
+    || (regSched.notifyWinAired !== false) !== reg.notifyWinAired || (regSched.notifyAiring !== false) !== reg.notifyAiring || (regSched.windowNeighbors !== false) !== reg.windowNeighbors
     || (regSched.hcPreheat === true) !== reg.hcPreheat
     || (regSched.lightsAway !== false) !== reg.lightsAway || (regSched.lightsReturn !== false) !== reg.lightsReturn
     || JSON.stringify(normWake(regSched.wake)) !== JSON.stringify(reg.wake));
