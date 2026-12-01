@@ -385,7 +385,7 @@ body.fit #tab-thermo .modes{margin-top:16px;margin-bottom:6px}
       <label>Lampe de la chambre au réveil
         <select name="wakeMode"><option value="manual">Manuel : une heure par jour</option><option value="auto">Auto : alarme du programme de sommeil</option><option value="off">Désactivé</option></select></label>
       <div class="wakedays" id="wakeDays"></div>
-      <p class="hint" style="margin-top:-4px" id="wakeHint">À l’heure choisie, la lampe s’allume à 10 % en lumière chaude et monte jusqu’à 100 % en 10 min. Rien les jours décochés, ni quand vous êtes absents ou en vacances. Si vous l’éteignez pendant la montée, elle reste éteinte.</p>
+      <p class="hint" style="margin-top:-4px" id="wakeHint">À l’heure choisie, la lampe s’allume à 1 % en lumière chaude et monte très doucement jusqu’à 100 % en 10 min. Rien les jours décochés, ni quand vous êtes absents ou en vacances. Si vous l’éteignez pendant la montée, elle reste éteinte.</p>
       <h2 style="margin:12px 0 0">Notifications</h2>
       <label class="check"><input type="checkbox" name="notifOn">Recevoir les alertes sur l’iPhone (app ntfy)</label>
       <label class="check"><input type="checkbox" name="notifMode">Prévenir aussi quand l’appart passe en Absent, À la maison ou Vacances</label>
@@ -1512,7 +1512,7 @@ function syncWakeMode() {
   const m = $('#form').wakeMode.value;
   $('#wakeDays').hidden = m !== 'manual';
   $('#wakeHint').textContent = m === 'manual'
-    ? 'À l’heure choisie, la lampe s’allume à 10 % en lumière chaude et monte jusqu’à 100 % en 10 min. Rien les jours décochés, ni quand vous êtes absents ou en vacances. Si vous l’éteignez pendant la montée, elle reste éteinte.'
+    ? 'À l’heure choisie, la lampe s’allume à 1 % en lumière chaude et monte très doucement jusqu’à 100 % en 10 min. Rien les jours décochés, ni quand vous êtes absents ou en vacances. Si vous l’éteignez pendant la montée, elle reste éteinte.'
     : m === 'auto' ? 'La lampe monte en 10 min dès que l’alarme du programme de sommeil sonne (raccourci « Sommeil → Réveil », voir le README).'
     : 'La lampe ne s’allume jamais toute seule le matin.';
 }
