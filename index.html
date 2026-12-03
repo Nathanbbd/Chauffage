@@ -705,6 +705,7 @@ const mock = (() => {
       if (p.boost === true || typeof p.boost === 'number') { const mn = typeof p.boost === 'number' ? p.boost : 30; room.boostUntil = t + mn * 60e3; evts.push({ t, room: id, type: 'boost', temp: room.temp, reason: `${mn} min` }); }
       else if (p.boost === false && room.boostUntil) { room.boostUntil = null; evts.push({ t, room: id, type: 'boost_end', temp: room.temp, reason: 'manuel' }); }
       if (typeof p.window === 'number') { room.windowUntil = t + p.window * 60e3; evts.push({ t, room: id, type: 'window', temp: room.temp, reason: `manuel, ${p.window} min` }); }
+      if (p.window === false && demoOpen[id]) { demoOpen[id] = 0; evts.push({ t: Date.now(), room: id, type: 'window_end', temp: room.temp, reason: 'manuel (capteur), 5 min' }); }
       if (p.window === false && room.windowUntil > 0) {
         room.windowUntil = -(t + 16 * 60e3);
         evts.push({ t, room: id, type: 'window_end', temp: room.temp, reason: 'manuel' });
@@ -885,7 +886,7 @@ function renderDial() {
 
   const pl = $('#profline');
   if (s.window && !s.contact?.open) pl.innerHTML = `<button class="linkbtn" id="windowClosed">C’est fermé, reprendre le chauffage</button>`;
-  else if (s.contact?.open && s.windowCut !== false) pl.textContent = 'Le chauffage reprendra tout seul à la fermeture';
+  else if (s.contact?.open) pl.innerHTML = `${s.windowCut !== false ? 'Reprise automatique à la fermeture' : ''}<button class="linkbtn" id="windowClosed">Déjà fermée ?</button>`;
   else if (s.mode !== 'auto') pl.innerHTML = `Mode ${(MODES.find(x => x.id === s.mode)?.label || s.mode)} forcé<button class="linkbtn" id="backProfile">Revenir en Auto</button>`;
   else if (s.manual) pl.innerHTML = `Consigne manuelle ${untilText(s.manualUntil)}<button class="linkbtn" id="backProfile">Revenir au profil</button>`;
   // Absent / Vacances au repos : l'état le dit déjà, on ne garde que l'échéance éventuelle (« Jusqu'à 18:00 »)
@@ -1395,7 +1396,8 @@ async function renderInfos() {
     mode: `Mode ${MODES.find(m => m.id === e.reason)?.label ?? e.reason}`,
     setpoint: 'Consigne modifiée',
     window: /capteur/.test(e.reason || '') ? 'Fenêtre ouverte' : /manuel/.test(e.reason || '') ? 'Fenêtre ouverte (signalée)' : 'Fenêtre ouverte devinée (température)',
-    window_end: /capteur, (\d+)/.test(e.reason || '') ? `Fenêtre fermée, ouverte ${e.reason.match(/(\d+) min/)[1]} min` : 'Fenêtre fermée',
+    window_end: /capteur, (\d+)/.test(e.reason || '') ? `Fenêtre fermée, ouverte ${e.reason.match(/(\d+) min/)[1]} min`
+      : /bloqué/.test(e.reason || '') ? 'Fenêtre fermée (capteur bloqué ?)' : /manuel \(capteur\)/.test(e.reason || '') ? 'Fenêtre fermée (corrigé à la main)' : 'Fenêtre fermée',
     purifier_off: 'Purificateur éteint (fenêtre ouverte)', purifier_on: 'Purificateur rallumé',
     purifier_set: `Purificateur : ${e.reason || ''}`,
     wake_light: /^alarme/.test(e.reason || '') ? 'Lampe du réveil (alarme)' : `Lampe du réveil (${e.reason || ''})`,
